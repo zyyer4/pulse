@@ -950,6 +950,47 @@ local song = new("Sound", {Name = "PulseMusic", Looped = true, Volume = 0.5, Par
 
 panelViewOpen = function() return panelView.Visible or stage:FindFirstChild("PowerView") ~= nil and stage.PowerView.Visible end
 
+-- Spectating hides the menu so the game is visible, with a Stop button to come back
+local stopSpectate
+local function spectate(target)
+	local function humanoid(who)
+		return who.Character and who.Character:FindFirstChildOfClass("Humanoid")
+	end
+	if not humanoid(target) then
+		gui:notify{Title = "Can't spectate", Text = target.DisplayName .. " has no character loaded near you"}
+		return
+	end
+	if stopSpectate then stopSpectate() end
+
+	local overlay = new("ScreenGui", {Name = "PulseSpectate", ResetOnSpawn = false, DisplayOrder = 110,
+		Parent = player:WaitForChild("PlayerGui")})
+	local stop = button({Text = "Stop spectating " .. target.DisplayName, TextSize = 18,
+		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -90),
+		Size = UDim2.fromOffset(320, 52), BackgroundTransparency = 0.2, TextTruncate = Enum.TextTruncate.AtEnd,
+		Parent = overlay}, {corner(26)})
+	screen.Enabled = false
+	GuiService.SelectedObject = UIS.GamepadEnabled and stop or nil
+
+	local follow
+	stopSpectate = function()
+		stopSpectate = nil
+		follow:Disconnect()
+		overlay:Destroy()
+		local mine = humanoid(player)
+		if mine then workspace.CurrentCamera.CameraSubject = mine end
+		if screen.Parent then screen.Enabled = true end
+		GuiService.SelectedObject = nil
+	end
+	-- keeps following through respawns, and ends if they leave
+	follow = RunService.Heartbeat:Connect(function()
+		if not target.Parent then stopSpectate(); return end
+		local theirs = humanoid(target)
+		if theirs then workspace.CurrentCamera.CameraSubject = theirs end
+	end)
+	stop.Activated:Connect(function() stopSpectate() end)
+end
+screen.Destroying:Connect(function() if stopSpectate then stopSpectate() end end)
+
 openPanel = function(name)
 	panel(name, function(page)
 		if name == "Trophies" then
@@ -975,11 +1016,8 @@ openPanel = function(name)
 		elseif name == "Game Base" then
 			page:section{Name = "In this server"}
 			for _, other in ipairs(Players:GetPlayers()) do
-				page:button{Name = other.DisplayName, Description = "@" .. other.Name .. "  -  tap to spectate, tap again to stop", Callback = function()
-						local theirs = other.Character and other.Character:FindFirstChildOfClass("Humanoid")
-						local mine = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-						if theirs then camera.CameraSubject = camera.CameraSubject == theirs and mine or theirs end
-					end}
+				page:button{Name = other.DisplayName, Description = "@" .. other.Name .. "  -  tap to spectate",
+					Callback = function() spectate(other) end}
 			end
 			page:button{Name = "Refresh", Callback = function() openPanel(name) end}
 		elseif name == "Music" then
