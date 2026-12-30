@@ -2328,6 +2328,89 @@ screen.Destroying:Connect(function() keyboard:Disconnect() end)
 end)()
 
 ;(function()
+local PLACE = 130583505688891
+local NAME = "Muscle Warriors"
+local ART = "rbxthumb://type=GameThumbnail&id=" .. PLACE .. "&w=768&h=432"
+pcall(function()
+	if isfile("muscle_warriors.png") then ART = (getcustomasset or getsynasset)("muscle_warriors.png") end
+end)
+local BLACK, WHITE = Color3.new(0, 0, 0), Color3.new(1, 1, 1)
+
+local hero = new("ImageLabel", {Name = "Hero", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+	Image = ART, ImageTransparency = 1, ScaleType = Enum.ScaleType.Crop, ZIndex = 0, Visible = false, Parent = back})
+
+local function scrim(rotation, from, to)
+	new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = BLACK, BorderSizePixel = 0, Parent = hero},
+		{new("UIGradient", {Rotation = rotation, Transparency = NumberSequence.new(from, to)})})
+end
+scrim(0, 0.15, 0.8)
+scrim(90, 0.75, 0.1)
+
+local function updateHero()
+	local theme = player:GetAttribute("PulseTheme") or "ps5"
+	local on = home.Visible and theme == "ps5"
+	hero.Visible = on
+	if on then
+		hero.ImageTransparency = 1
+		tween(hero, {ImageTransparency = 0.25}, 0.8)
+	end
+end
+home:GetPropertyChangedSignal("Visible"):Connect(updateHero)
+local themeConn = player:GetAttributeChangedSignal("PulseTheme"):Connect(updateHero)
+screen.Destroying:Connect(function() themeConn:Disconnect() end)
+
+-- Now Playing window, opened from the button next to Themes
+local nowView = view()
+local CENTERED = Enum.TextXAlignment.Center
+
+local function ps5(str, weight)
+	return '<font family="rbxasset://fonts/families/Montserrat.json" weight="' .. weight .. '">' .. str .. '</font>'
+end
+local function line(str, size, y, h, color)
+	return text(nowView, str, size, 140, y, 1000, h, {RichText = true, TextColor3 = color or C.text,
+		TextXAlignment = CENTERED})
+end
+
+text(nowView, "Now Playing", 40, 100, 40, 600, 52, {Font = Enum.Font.BuilderSansBold})
+local function leave() show(home); select(play) end
+local back_ = pill(nowView, "Back", 1070, 44, 120, 44, leave)
+
+local art = new("ImageLabel", {Position = UDim2.fromOffset(320, 112), Size = UDim2.fromOffset(640, 360),
+	BackgroundColor3 = C.panel, Image = ART, ScaleType = Enum.ScaleType.Crop, Parent = nowView}, {corner(18)})
+new("UIStroke", {Color = WHITE, Thickness = 2, Transparency = 0.6, Parent = art})
+
+line(ps5("YOU'RE CURRENTLY PLAYING", 500), 20, 484, 26, Color3.fromRGB(80, 230, 130))
+line(ps5(string.upper(NAME), 300), 58, 512, 66)
+line(ps5("SESSION TIME", 500), 16, 586, 22, C.dim)
+local timer = line("", 96, 608, 100)
+
+task.spawn(function()
+	while screen.Parent do
+		-- time() counts from when you joined this server
+		local s = math.floor(time())
+		timer.Text = ps5(string.format("%d:%02d:%02d", s // 3600, s // 60 % 60, s % 60), 200)
+		task.wait(1)
+	end
+end)
+
+local openButton = pill(home, "Now Playing", 312, 40, 170, 40, function()
+	setDrawer(false)
+	show(nowView)
+	select(back_)
+end)
+lively(openButton)
+
+-- lets Backspace / circle close the window
+local wasOpen = panelViewOpen
+panelViewOpen = function() return nowView.Visible or wasOpen() end
+
+for _, o in ipairs(home:GetChildren()) do
+	if o:IsA("TextLabel") and o.Text == "Menu" then o.Text = "Games" end
+end
+updateHero()
+end)()
+
+;(function()
 local fov, exposure, shadows = camera.FieldOfView, Lighting.ExposureCompensation, Lighting.GlobalShadows
 local SMALL, minimized = TOUCH and 0.6 or 0.5, false
 
@@ -6080,88 +6163,5 @@ end
 
 end)()
 
-;(function()
-local PLACE = 130583505688891
-local NAME = "Muscle Warriors"
-local ART = "rbxthumb://type=GameThumbnail&id=" .. PLACE .. "&w=768&h=432"
-pcall(function()
-	if isfile("muscle_warriors.png") then ART = (getcustomasset or getsynasset)("muscle_warriors.png") end
-end)
-local BLACK, WHITE = Color3.new(0, 0, 0), Color3.new(1, 1, 1)
-
-local hero = new("ImageLabel", {Name = "Hero", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
-	Image = ART, ImageTransparency = 1, ScaleType = Enum.ScaleType.Crop, ZIndex = 0, Visible = false, Parent = back})
-
-local function scrim(rotation, from, to)
-	new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = BLACK, BorderSizePixel = 0, Parent = hero},
-		{new("UIGradient", {Rotation = rotation, Transparency = NumberSequence.new(from, to)})})
-end
-scrim(0, 0.15, 0.8)
-scrim(90, 0.75, 0.1)
-
-local function updateHero()
-	local theme = player:GetAttribute("PulseTheme") or "ps5"
-	local on = home.Visible and theme == "ps5"
-	hero.Visible = on
-	if on then
-		hero.ImageTransparency = 1
-		tween(hero, {ImageTransparency = 0.25}, 0.8)
-	end
-end
-home:GetPropertyChangedSignal("Visible"):Connect(updateHero)
-local themeConn = player:GetAttributeChangedSignal("PulseTheme"):Connect(updateHero)
-screen.Destroying:Connect(function() themeConn:Disconnect() end)
-
--- Now Playing window, opened from the button next to Themes
-local nowView = view()
-local CENTERED = Enum.TextXAlignment.Center
-
-local function ps5(str, weight)
-	return '<font family="rbxasset://fonts/families/Montserrat.json" weight="' .. weight .. '">' .. str .. '</font>'
-end
-local function line(str, size, y, h, color)
-	return text(nowView, str, size, 140, y, 1000, h, {RichText = true, TextColor3 = color or C.text,
-		TextXAlignment = CENTERED})
-end
-
-text(nowView, "Now Playing", 40, 100, 40, 600, 52, {Font = Enum.Font.BuilderSansBold})
-local function leave() show(home); select(play) end
-local back_ = pill(nowView, "Back", 1070, 44, 120, 44, leave)
-
-local art = new("ImageLabel", {Position = UDim2.fromOffset(320, 112), Size = UDim2.fromOffset(640, 360),
-	BackgroundColor3 = C.panel, Image = ART, ScaleType = Enum.ScaleType.Crop, Parent = nowView}, {corner(18)})
-new("UIStroke", {Color = WHITE, Thickness = 2, Transparency = 0.6, Parent = art})
-
-line(ps5("YOU'RE CURRENTLY PLAYING", 500), 20, 484, 26, Color3.fromRGB(80, 230, 130))
-line(ps5(string.upper(NAME), 300), 58, 512, 66)
-line(ps5("SESSION TIME", 500), 16, 586, 22, C.dim)
-local timer = line("", 96, 608, 100)
-
-task.spawn(function()
-	while screen.Parent do
-		-- time() counts from when you joined this server
-		local s = math.floor(time())
-		timer.Text = ps5(string.format("%d:%02d:%02d", s // 3600, s // 60 % 60, s % 60), 200)
-		task.wait(1)
-	end
-end)
-
-local openButton = pill(home, "Now Playing", 312, 40, 170, 40, function()
-	setDrawer(false)
-	show(nowView)
-	select(back_)
-end)
-lively(openButton)
-
--- lets Backspace / circle close the window
-local wasOpen = panelViewOpen
-panelViewOpen = function() return nowView.Visible or wasOpen() end
-
-for _, o in ipairs(home:GetChildren()) do
-	if o:IsA("TextLabel") and o.Text == "Menu" then o.Text = "Games" end
-end
-updateHero()
-end)()
-
 startup()
-print("Pulse loaded - Games version")
+print("Pulse loaded - Now Playing fix")
