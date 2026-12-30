@@ -1,3 +1,12 @@
+-- close any older Pulse menu so it can't cover this one
+do
+	local pg = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+	for _, o in ipairs(pg:GetChildren()) do
+		if o.Name == "PulseShell" or o.Name == "PulseUI" or o.Name == "PulsePower" then o:Destroy() end
+	end
+	task.wait()
+end
+
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UIS = game:GetService("UserInputService")
@@ -6075,6 +6084,9 @@ end)()
 local PLACE = 130583505688891
 local NAME = "Muscle Warriors"
 local ART = "rbxthumb://type=GameThumbnail&id=" .. PLACE .. "&w=768&h=432"
+pcall(function()
+	if isfile("muscle_warriors.png") then ART = (getcustomasset or getsynasset)("muscle_warriors.png") end
+end)
 local BLACK, WHITE = Color3.new(0, 0, 0), Color3.new(1, 1, 1)
 local TeleportService = game:GetService("TeleportService")
 local inGame = game.PlaceId == PLACE
@@ -6166,4 +6178,4 @@ updateHero()
 end)()
 
 startup()
-print("Pulse loaded")
+print("Pulse loaded - Games version")
