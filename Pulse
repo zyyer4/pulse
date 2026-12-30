@@ -1052,9 +1052,8 @@ local onButton = button({AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.new(1, -16, 0, 70), Size = UDim2.fromOffset(60, 60), Parent = power},
 	{corner(30), new("UIStroke", {Color = C.text, Transparency = 0.6, ApplyStrokeMode = Enum.ApplyStrokeMode.Border})})
 local mode, sleptAt = nil, 0
-local restPill = button({Text = "Resume", TextSize = 20, Font = Enum.Font.BuilderSansBold,
-	AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -90), Size = UDim2.fromOffset(190, 56),
-	BackgroundColor3 = Color3.fromRGB(255, 140, 30), Visible = false, Parent = power}, {corner(28)})
+local restPill = button({AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -90),
+	Size = UDim2.fromOffset(88, 88), Visible = false, Parent = power}, {corner(44)})
 local restGlow = new("UIStroke", {Color = Color3.fromRGB(255, 186, 90), Thickness = 5, Transparency = 0.2,
 	ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = restPill})
 TweenService:Create(restGlow, TweenInfo.new(1.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
@@ -1142,6 +1141,27 @@ for _, child in ipairs(powerView:GetChildren()) do
 end
 powerIcon(onButton)
 onButton.Text = ""
+
+;(function()
+	local orange = Color3.fromRGB(255, 160, 50)
+	powerIcon(restPill)
+	local icon = restPill:FindFirstChildOfClass("Frame")
+	new("UIScale", {Scale = 1.6, Parent = icon})
+	for _, o in ipairs(icon:GetDescendants()) do
+		if o:IsA("UIStroke") then
+			o.Color = orange
+		elseif o:IsA("Frame") and o.Size == UDim2.fromOffset(3, 15) then
+			o.BackgroundColor3 = orange
+		end
+	end
+	label({Text = "Resume", TextSize = 16, Font = Enum.Font.BuilderSansBold, TextXAlignment = Enum.TextXAlignment.Center,
+		Position = UDim2.new(0.5, -60, 1, 12), Size = UDim2.fromOffset(120, 20), Parent = restPill})
+	local grow = new("UIScale", {Parent = restPill})
+	restPill.MouseEnter:Connect(function() tween(grow, {Scale = 1.1}, 0.2) end)
+	restPill.MouseLeave:Connect(function() tween(grow, {Scale = 1}, 0.2) end)
+	restPill.MouseButton1Down:Connect(function() tween(grow, {Scale = 0.92}, 0.1) end)
+	restPill.MouseButton1Up:Connect(function() tween(grow, {Scale = 1}, 0.2) end)
+end)()
 
 local function lively(b)
 	local grow
