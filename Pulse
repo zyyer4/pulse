@@ -46,10 +46,11 @@ local function label(props)
 	for k, v in pairs(props) do base[k] = v end
 	return new("TextLabel", base)
 end
+local NO_SELECT = new("Frame", {BackgroundTransparency = 1})
 local function button(props, children)
 	local base = {AutoButtonColor = false, BorderSizePixel = 0, Text = "", Font = Enum.Font.BuilderSansMedium,
 		TextSize = 14, TextColor3 = C.text, BackgroundColor3 = C.card,
-		SelectionImageObject = new("Frame", {BackgroundTransparency = 1})}
+		SelectionImageObject = NO_SELECT}
 	for k, v in pairs(props) do base[k] = v end
 	return new("TextButton", base, children)
 end
@@ -58,12 +59,19 @@ local function safe(fn, ...)
 end
 
 local function focusable(hit, target)
-	local ring = new("UIStroke", {Color = Color3.new(1, 1, 1), Thickness = 2, Transparency = 0.85,
-		ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = target})
-	TweenService:Create(ring, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
-		{Color = Color3.fromRGB(150, 156, 172)}):Play()
+	local ring, pulse
 	local function set(on)
-		tween(ring, {Transparency = on and 0 or 0.85})
+		if on and not ring then
+			ring = new("UIStroke", {Color = Color3.new(1, 1, 1), Thickness = 2,
+				ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = target})
+			pulse = TweenService:Create(ring, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+				{Color = Color3.fromRGB(150, 156, 172)})
+			pulse:Play()
+		elseif not on and ring then
+			pulse:Cancel()
+			ring:Destroy()
+			ring, pulse = nil, nil
+		end
 		tween(target, {BackgroundTransparency = on and 0 or 0.25})
 	end
 	hit.MouseEnter:Connect(function() set(true) end)
@@ -217,7 +225,7 @@ end
 function Tab:_row(o, default)
 	self.order += 1
 	local row = new("Frame", {BackgroundColor3 = C.card, BackgroundTransparency = 0.25, LayoutOrder = self.order,
-		Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Parent = self.page}, {corner(10), list(0)})
+		Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Parent = self.page}, {corner(6), list(0)})
 	local extra = Library.touch and 26 or 0
 	local head = button({Size = UDim2.new(1, 0, 0, (o.Description and 56 or 46) + extra), BackgroundTransparency = 1, Parent = row})
 	local title = label({Text = o.Name or default, Font = Enum.Font.BuilderSansMedium,
@@ -471,14 +479,22 @@ local glow = new("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2
 	Size = UDim2.fromOffset(520, 520), BackgroundTransparency = 0.82, Parent = back}, {corner(260),
 	new("UIGradient", {Rotation = 90, Transparency = NumberSequence.new(0, 1)})})
 
+local config = {reducedMotion = false, boldText = false, particles = true, clock24 = true,
+	autoLogin = false, muted = false, volume = 100}
 local stars = {}
-for i = 1, 140 do
+for i = 1, 80 do
 	local size = math.random(1, 100) > 92 and math.random(4, 6) or math.random(1, 3)
 	local f = new("Frame", {Size = UDim2.fromOffset(size, size), BorderSizePixel = 0,
 		BackgroundColor3 = Color3.fromRGB(255, 224, 170), Parent = back}, {corner(3)})
 	stars[i] = {f = f, x = math.random(), y = math.random(), speed = size * 0.006, phase = math.random() * 6}
 end
-local drift = RunService.RenderStepped:Connect(function(dt)
+local starTime = 0
+local drift = RunService.Heartbeat:Connect(function(step)
+	starTime += step
+	if starTime < 1 / 30 then return end
+	local dt = starTime
+	starTime = 0
+	if not screen.Enabled or not config.particles then return end
 	for _, s in ipairs(stars) do
 		if not Library.reducedMotion then s.y = (s.y - s.speed * dt) % 1 end
 		s.f.Position = UDim2.fromScale(s.x + math.sin(os.clock() * 0.4 + s.phase) * (s.sway or 0.012), s.y)
@@ -618,10 +634,14 @@ end
 local me
 
 local settingsView = view()
-local config = {reducedMotion = false, boldText = false, particles = true, clock24 = true,
-	autoLogin = false, muted = false, volume = 100}
 local baseVolume, baseFont = {}, {}
+local function prune(cache)
+	for o in pairs(cache) do
+		if not o:IsDescendantOf(game) then cache[o] = nil end
+	end
+end
 local function applySound()
+	prune(baseVolume)
 	for _, s in ipairs(SoundService:GetDescendants()) do
 		if s:IsA("Sound") then
 			baseVolume[s] = baseVolume[s] or s.Volume
@@ -630,6 +650,7 @@ local function applySound()
 	end
 end
 local function applyBold()
+	prune(baseFont)
 	for _, root in ipairs({screen, gui.gui}) do
 		for _, o in ipairs(root:GetDescendants()) do
 			if o:IsA("TextLabel") or o:IsA("TextButton") then
@@ -1080,8 +1101,11 @@ powerIcon(onButton)
 onButton.Text = ""
 
 local function lively(b)
-	local grow = new("UIScale", {Parent = b})
-	local function to(n) tween(grow, {Scale = n}, 0.2) end
+	local grow
+	local function to(n)
+		grow = grow or new("UIScale", {Parent = b})
+		tween(grow, {Scale = n}, 0.2)
+	end
 	b.MouseEnter:Connect(function() to(1.06) end)
 	b.MouseLeave:Connect(function() to(1) end)
 	b.SelectionGained:Connect(function() to(1.06) end)
@@ -1138,7 +1162,6 @@ show = function(target)
 	tween(curtain, {BackgroundTransparency = 1}, 0.45)
 end
 
-local hero, emblem
 ;(function()
 local WHITE = Color3.new(1, 1, 1)
 local function soft(a)
@@ -1165,27 +1188,12 @@ for i = 1, 4 do
 		{new("UIGradient", {Rotation = 90, Transparency = soft(0.93)})})
 end
 
-hero = circle(home, 870, 290, 320, 0)
-local orbits = {}
-for i, d in ipairs({320, 240}) do
-	local ring = circle(hero, 160, 160, d, 0)
-	orbits[i] = new("UIGradient", {Transparency = soft(0.2)})
-	new("UIStroke", {Color = WHITE, Thickness = 3 - i, Transparency = 0.35, Parent = ring}, nil)
-	orbits[i].Parent = ring:FindFirstChildOfClass("UIStroke")
-end
-emblem = text(hero, "", 100, 60, 60, 200, 200, {TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 0})
-emblem.AnchorPoint, emblem.Position = Vector2.new(0.5, 0.5), UDim2.fromOffset(160, 160)
-local emblemScale = new("UIScale", {Parent = emblem})
-
-local halos, shines = {}, {}
+local halos = {}
 for i, t in ipairs(tiles) do
 	t.ring.Enabled = false
 	local halo = new("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.new(1, 12, 1, 12), BackgroundTransparency = 1, Visible = false, Parent = t.button}, {corner(25)})
 	local stroke = new("UIStroke", {Color = WHITE, Thickness = 3, Parent = halo})
-	shines[i] = new("UIGradient", {Transparency = soft(0), Parent = stroke})
-	shines[i].Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0),
-		NumberSequenceKeypoint.new(0.5, 0.7), NumberSequenceKeypoint.new(1, 0)})
 	halos[i] = halo
 end
 local tileName = text(home, "", 22, 70, 222, 320, 30, {Font = Enum.Font.BuilderSansMedium})
@@ -1199,10 +1207,6 @@ choose = function(i)
 	tileName.Text = g.name
 	tileName.Position, tileName.TextTransparency = UDim2.fromOffset(math.min(196 + (i - 1) * 104, 896), 222), 1
 	tween(tileName, {Position = UDim2.fromOffset(math.min(210 + (i - 1) * 104, 910), 222), TextTransparency = 0}, 0.3)
-	emblem.Text, emblem.TextColor3 = g.icon, g.color:Lerp(WHITE, 0.55)
-	emblem.TextTransparency, emblemScale.Scale = 1, 1.8
-	tween(emblem, {TextTransparency = 0.15}, 0.6)
-	tween(emblemScale, {Scale = 2.2}, 0.7)
 	for _, r in ipairs(ribbons) do tween(r, {BackgroundColor3 = g.color:Lerp(WHITE, 0.3)}, 0.8) end
 	if shown and shown ~= i then play_(tick) end
 	shown = i
@@ -1254,17 +1258,21 @@ for _, o in ipairs(stage:GetDescendants()) do
 	if o:IsA("TextButton") then o.Activated:Connect(function() play_(confirm) end) end
 end
 
-local motion = RunService.RenderStepped:Connect(function()
-	local t = Library.reducedMotion and 0 or os.clock()
+local motionTime = 0
+local motion = RunService.Heartbeat:Connect(function(step)
+	motionTime += step
+	if motionTime < 1 / 30 then return end
+	motionTime = 0
+	if not screen.Enabled or Library.reducedMotion then return end
+	local t = os.clock()
 	for i, r in ipairs(ribbons) do
 		r.Position = UDim2.fromScale(0.5, 0.6 + i * 0.06 + math.sin(t * 0.25 + i) * 0.05)
 		r.Rotation = -8 + math.sin(t * 0.18 + i * 1.7) * 6
 	end
-	hero.Position = UDim2.fromOffset(870, 290 + math.sin(t * 0.8) * 8)
-	orbits[1].Rotation, orbits[2].Rotation = t * 20 % 360, -t * 32 % 360
-	if shown then shines[shown].Rotation = t * 90 % 360 end
-	for i, l in ipairs(shapes) do
-		l.Position = UDim2.fromOffset(540 + (i - 1) * 56, 385 + math.sin(t * 2.2 - i * 0.7) * 6)
+	if boot.Visible then
+		for i, l in ipairs(shapes) do
+			l.Position = UDim2.fromOffset(540 + (i - 1) * 56, 385 + math.sin(t * 2.2 - i * 0.7) * 6)
+		end
 	end
 end)
 screen.Destroying:Connect(function() motion:Disconnect() end)
@@ -2029,35 +2037,39 @@ local AssetService = game:GetService("AssetService")
 local busyPainting = false
 function painted.get(id)
 	if painted[id] then return painted[id] end
+	for key, old in pairs(painted) do
+		if key ~= "get" then old:Destroy(); painted[key] = nil end
+	end
 	local function make()
 		return pcall(function()
 			return AssetService:CreateEditableImage({Size = Vector2.new(W, H)})
 		end)
 	end
 	local ok, result = make()
-	if not ok or not result then
-		-- Out of image memory: drop older paintings (they repaint when picked again)
-		for key, old in pairs(painted) do
-			if key ~= "get" then old:Destroy(); painted[key] = nil end
-		end
-		ok, result = make()
-	end
 	if not ok or not result then return nil, tostring(result) end
 	painted[id] = result
 	task.spawn(function()
 		while busyPainting do task.wait() end
+		if painted[id] ~= result then return end
 		busyPainting = true
 		img, buf, last, rng = result, buffer.create(W * H * 4), os.clock(), Random.new(5)
 		local fine, err = pcall(function()
 			painters[id]()
 			img:WritePixelsBuffer(Vector2.zero, Vector2.new(W, H), buf)
 		end)
-		if not fine then warn("Pulse painter: " .. tostring(err)) end
+		if not fine and painted[id] == result then warn("Pulse painter: " .. tostring(err)) end
+		img, buf = nil, nil
 		busyPainting = false
 	end)
 	return result
 end
 end
+
+screen.Destroying:Connect(function()
+	for key, old in pairs(painted) do
+		if key ~= "get" then old:Destroy(); painted[key] = nil end
+	end
+end)
 
 for id, t in pairs(THEMES) do
 	local shapes_ = t.scenery
@@ -2092,7 +2104,6 @@ end
 
 local rims = {}
 for i, p in ipairs(stars) do
-	rims[i] = new("UIStroke", {Color = rgb(220, 250, 255), Transparency = 0.35, Enabled = false, Parent = p.f})
 	p.baseSize, p.baseSpeed = p.f.Size.X.Offset, p.speed
 end
 
@@ -2128,7 +2139,12 @@ setTheme = function(id)
 		p.spin = t.petals and (i % 2 == 0 and 70 or -50) or nil
 		p.alpha = t.petals and 0.15 or t.bubbles and 0.88 or nil
 		p.sway, p.blink = nil, nil
-		rims[i].Enabled = t.bubbles == true
+		if t.bubbles and not rims[i] then
+			rims[i] = new("UIStroke", {Color = rgb(220, 250, 255), Transparency = 0.35, Parent = p.f})
+		elseif not t.bubbles and rims[i] then
+			rims[i]:Destroy()
+			rims[i] = nil
+		end
 		if t.fx then
 			local e = t.fx(i, d)
 			p.f.Size = UDim2.fromOffset(e.w, e.h)
@@ -2452,45 +2468,26 @@ local function icon(parent, name, base, z)
 	return root
 end
 
-local big, small = {}, {}
-emblem.Visible = false
+local small, byName = {}, {}
 for i, g in ipairs(GAMES) do
 	local tile = tiles[i].button
 	tile.Text = ""
-	new("Frame", {Position = UDim2.fromScale(0.05, 0.04), Size = UDim2.fromScale(0.9, 0.44),
-		BackgroundColor3 = WHITE, BackgroundTransparency = 0.86, BorderSizePixel = 0, Parent = tile},
-		{new("UICorner", {CornerRadius = UDim.new(0.3, 0)})})
 	icon(tile, g.name, g.color, 2)
-
-	local badge = new("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(190, 190), BackgroundColor3 = g.color, BackgroundTransparency = 0.12,
-		Visible = false, ZIndex = 0, Parent = hero},
-		{corner(48), new("UIGradient", {Rotation = 60, Color = ColorSequence.new(WHITE, rgb(100, 100, 140))})})
-	icon(badge, g.name, g.color)
-	big[i] = {frame = badge, scale = new("UIScale", {Parent = badge})}
-
-	local mark = new("Frame", {Position = UDim2.fromOffset(34, 40), Size = UDim2.fromOffset(54, 54),
-		BackgroundColor3 = g.color, Visible = false, Parent = panelView}, {corner(14)})
-	icon(mark, g.name, g.color)
-	small[g.name] = mark
+	byName[g.name] = g
 end
 
-local function feature(i)
-	for n, b in ipairs(big) do b.frame.Visible = n == i end
-	big[i].scale.Scale = 0.7
-	tween(big[i].scale, {Scale = 1}, 0.45)
-end
-local baseChoose = choose
-choose = function(i)
-	baseChoose(i)
-	feature(i)
-end
 local baseOpen = openPanel
 openPanel = function(name)
+	local g = byName[name]
+	if g and not small[name] then
+		local mark = new("Frame", {Position = UDim2.fromOffset(34, 40), Size = UDim2.fromOffset(54, 54),
+			BackgroundColor3 = g.color, Visible = false, Parent = panelView}, {corner(14)})
+		icon(mark, g.name, g.color)
+		small[name] = mark
+	end
 	for n, mark in pairs(small) do mark.Visible = n == name end
 	baseOpen(name)
 end
-feature(current)
 end)()
 
 ;(function()
@@ -2588,6 +2585,96 @@ screen.Destroying:Connect(function()
 end)
 end)()
 
+
+----------------------------------------------------------------------
+-- PS5 HOME POLISH (delete this block to get the old home screen back)
+----------------------------------------------------------------------
+;(function()
+local WHITE = Color3.new(1, 1, 1)
+local BIG, SMALL, GAP = 132, 88, 10
+
+-- thinner, squarer tiles with a steady white focus frame
+for _, t in ipairs(tiles) do
+	t.button:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 12)
+	for _, child in ipairs(t.button:GetChildren()) do
+		if child:IsA("Frame") then
+			if child.Size == UDim2.new(1, 12, 1, 12) then
+				child:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 16)
+				local stroke = child:FindFirstChildOfClass("UIStroke")
+				stroke.Thickness = 2.5
+				TweenService:Create(stroke, TweenInfo.new(1.3, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+					{Transparency = 0.45}):Play()
+			end
+		end
+	end
+end
+row:FindFirstChildOfClass("UIListLayout").Padding = UDim.new(0, GAP)
+
+-- one large wash in the selected colour
+glow.Size, glow.BackgroundTransparency = UDim2.fromScale(0.9, 1.3), 0.7
+glow:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(1, 0)
+
+for _, o in ipairs(home:GetChildren()) do
+	if o:IsA("Frame") and o.Size == UDim2.fromOffset(78, 3) then o.Visible = false end
+end
+
+local tileName
+for _, o in ipairs(home:GetChildren()) do
+	if o:IsA("TextLabel") and o.Size == UDim2.fromOffset(320, 30) then tileName = o end
+end
+
+-- round "more options" button beside Open
+pill(home, "\u{2022}\u{2022}\u{2022}", 306, 480, 56, 56, function() openPanel("Switcher") end)
+
+-- activity cards along the bottom
+local function card(i, head, run)
+	local b = button({Position = UDim2.fromOffset(70 + (i - 1) * 262, 568), Size = UDim2.fromOffset(250, 84),
+		BackgroundColor3 = C.panel, BackgroundTransparency = 0.25, Parent = home}, {corner(10)})
+	text(b, head, 14, 16, 14, 220, 20, {TextColor3 = C.dim})
+	local body = text(b, "", 20, 16, 40, 220, 28, {Font = Enum.Font.BuilderSansMedium,
+		TextTruncate = Enum.TextTruncate.AtEnd})
+	focusable(b, b)
+	b.Activated:Connect(run)
+	return body
+end
+local function lastTab()
+	return GAMES[recent[1] or 2].name
+end
+local resume = card(1, "Continue", function() openPanel(lastTab()) end)
+local server = card(2, "In this server", function() openPanel("Game Base") end)
+local session = card(3, "This session", function() openPanel("Stats") end)
+
+local started = os.clock()
+task.spawn(function()
+	while screen.Parent do
+		local secs = math.floor(os.clock() - started)
+		local count_ = #Players:GetPlayers()
+		resume.Text = lastTab()
+		server.Text = count_ .. (count_ == 1 and " player" or " players")
+		session.Text = string.format("%d:%02d:%02d", secs // 3600, secs // 60 % 60, secs % 60)
+		task.wait(1)
+	end
+end)
+
+local baseChoose = choose
+choose = function(i)
+	baseChoose(i)
+	for n, t in ipairs(tiles) do
+		local size = n == i and BIG or SMALL
+		tween(t.button, {Size = UDim2.fromOffset(size, size)}, 0.25)
+	end
+	resume.Text = lastTab()
+	if not tileName then return end
+	-- name sits to the right of the selected tile, flipping left near the edge
+	local left = 70 + (i - 1) * (SMALL + GAP)
+	local flip = left > 800
+	local x = flip and left - 332 or left + BIG + 12
+	tileName.TextXAlignment = flip and Enum.TextXAlignment.Right or Enum.TextXAlignment.Left
+	tileName.Position, tileName.TextTransparency = UDim2.fromOffset(x - 12, 224), 1
+	tween(tileName, {Position = UDim2.fromOffset(x, 224), TextTransparency = 0}, 0.3)
+end
+choose(current)
+end)()
 
 ----------------------------------------------------------------------
 -- UNIFIED HUB inside the Pulse tabs
