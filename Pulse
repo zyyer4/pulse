@@ -4607,14 +4607,39 @@ local ringPart
         end)
     end)
     playerDrop(Kill, "Follow / Teleport To", function(p) followTarget = p end)
-    Kill:AddSwitch("Follow Player", loopSwitch("follow", 0.05, function()
-        if S.hunt then return end
+    local followSwitch, armSwitch
+    local followLoop = loopSwitch("follow", 0.05, function()
+        if S.hunt or S.shopping or S.pickupBusy or S.mwKiller or S.king or S.cycle then return end
         local me = hrp()
         local theirs = followTarget and followTarget.Character and followTarget.Character:FindFirstChild("HumanoidRootPart")
         if me and theirs then
             me.CFrame = CFrame.new(theirs.Position - theirs.CFrame.LookVector * 3, theirs.Position)
+            me.AssemblyLinearVelocity = Vector3.zero
         end
-    end))
+    end)
+    local armLoop = loopSwitch("armTP", 0.05, function()
+        if S.hunt or S.shopping or S.pickupBusy or S.mwKiller or S.king or S.cycle then return end
+        local me = hrp()
+        local character = followTarget and followTarget.Character
+        local arm = character and (character:FindFirstChild("RightHand")
+            or character:FindFirstChild("Right Arm")
+            or character:FindFirstChild("LeftHand")
+            or character:FindFirstChild("Left Arm"))
+        if me and arm and arm:IsA("BasePart") then
+            local destination = arm.CFrame * CFrame.new(0, -0.75, 1.25)
+            me.CFrame = CFrame.lookAt(destination.Position, arm.Position)
+            me.AssemblyLinearVelocity = Vector3.zero
+        end
+    end)
+    followSwitch = Kill:AddSwitch("Follow Player", function(on)
+        if on and armSwitch then armSwitch:Set(false) end
+        followLoop(on)
+    end)
+    armSwitch = Kill:AddSwitch("Continuously TP to Target's Arm", function(on)
+        if on and followSwitch then followSwitch:Set(false) end
+        armLoop(on)
+    end)
+    Kill:AddLabel("Arm TP uses the player selected in Follow / Teleport To.")
     Kill:AddButton("Size NaN", function()
         send(rEvents.changeSpeedSizeRemote, false, "changeSize", 0 / 0)
     end)
@@ -5325,6 +5350,31 @@ local function waitFor(seconds, fn)
 end
 local lastReply = "nothing sent"
 local shopBusy = false
+local shopSession = nil
+local shopTraveling = false
+local keepMoving = true
+
+local function shopMenuShown(menu)
+    if not (menu and menu.Parent) then return false end
+    local y = menu.Position.Y.Scale
+    return menu.Visible and y > -0.5 and y < 1.4
+end
+
+local function activeShopSession()
+    local session = shopSession
+    if session and shopMenuShown(session.menu) then return session end
+    if session then shopSession = nil end
+    return nil
+end
+
+local function atCandyShop()
+    local root = hrp()
+    local folder = workspace:FindFirstChild("areaCircles")
+    local model = folder and folder:FindFirstChild("CandyShop")
+    local inner = model and model:FindFirstChild("circleInner")
+    return root ~= nil and inner ~= nil and (root.Position - inner.Position).Magnitude <= 35
+end
+
 local function travel(circle, inner, arrived)
     local remote = rEvents:FindFirstChild("areaTravelRemote")
     if not remote then lastReply = "areaTravelRemote not found" return end
@@ -5344,9 +5394,16 @@ end
 
 local function shopAlive() return shopBusy end
 local function goToShop()
+    -- When the shop UI is open and the player is still at the shop, do not
+    -- start a second trip or pause collection just to purchase another boost.
+    if activeShopSession() and atCandyShop() then
+        return function() end
+    end
+
     local start = hrp()
     if not start then return end
     local origin, wasThere = start.CFrame, onIsland()
+    shopTraveling = true
     S.shopping = true
     task.wait(1)
 
@@ -5359,7 +5416,12 @@ local function goToShop()
             task.wait(1)
             winterMoveTo(origin.Position, shopAlive)
         end
-        S.shopping = nil
+        shopTraveling = false
+        if activeShopSession() and not keepMoving then
+            S.shopping = true
+        else
+            S.shopping = nil
+        end
     end
 
     if not wasThere then
@@ -5367,6 +5429,7 @@ local function goToShop()
         local circle, inner = waitFor(5, function() return travelCircle("Christmas Island") end)
         if not (circle and travel(circle, inner, onIsland)) then
             winterMoveTo(origin.Position, shopAlive)
+            shopTraveling = false
             S.shopping = nil
             notify("Candy Shop", circle and ("Travel failed: " .. lastReply .. ", map " .. mapName())
                 or "The Christmas Island portal circle wasn't found", 12)
@@ -5386,35 +5449,67 @@ local function goToShop()
     end
     winterMoveTo(shopCircle.Position + Vector3.new(0, 3, 0), shopAlive)
     task.wait(1)
+    shopTraveling = false
     return comeBack
 end
 
-local keepMoving = false
 local function openShop()
+    if shopBusy or activeShopSession() then return end
     local pg = LP:FindFirstChildOfClass("PlayerGui")
-    local gui = pg and pg:FindFirstChild("gameGui")
-    local menu = gui and gui:FindFirstChild("candyShopMenu")
-    local open = gui and gui:FindFirstChild("WinterOpen")
+    local gameGui = pg and pg:FindFirstChild("gameGui")
+    local menu = gameGui and gameGui:FindFirstChild("candyShopMenu")
+    local open = gameGui and gameGui:FindFirstChild("WinterOpen")
     if not (menu and open) then
         notify("Candy Shop", "Shop window not found (is the Christmas event still on?)")
         return
     end
-    local function shown()
-        local y = menu.Position.Y.Scale
-        return menu.Visible and y > -0.5 and y < 1.4
+
+    shopBusy = true
+    local comeBack
+    local ok, err = pcall(function()
+        comeBack = goToShop()
+        if not comeBack then return end
+        if not waitFor(4, function() return shopMenuShown(menu) end) then open:Fire(menu) end
+        if waitFor(3, function() return shopMenuShown(menu) end) then
+            local session = {menu = menu}
+            shopSession = session
+            -- Release the movement lock while the window is open. Other
+            -- collectors and movement features can now run independently.
+            shopTraveling = false
+            if keepMoving then S.shopping = nil else S.shopping = true end
+            shopBusy = false
+            notify("Candy Shop", keepMoving
+                and "Shop open. Other automation can keep running; close the shop to return."
+                or "Shop open. Other movement automation is paused until you close it.")
+
+            while shopSession == session and shopMenuShown(menu) do task.wait(0.2) end
+            if shopSession == session then shopSession = nil end
+
+            -- Re-acquire the short movement lock only for the optional return trip.
+            while shopBusy do task.wait(0.1) end
+            shopBusy = true
+            shopTraveling = true
+            S.shopping = true
+            comeBack()
+            comeBack = nil
+        else
+            notify("Candy Shop", "The shop window didn't open")
+        end
+    end)
+
+    if comeBack then
+        if not shopBusy then
+            while shopBusy do task.wait(0.1) end
+            shopBusy = true
+        end
+        pcall(comeBack)
     end
-    local comeBack = goToShop()
-    if not comeBack then return end
-    if not waitFor(4, shown) then open:Fire(menu) end
-    if waitFor(3, shown) then
-        notify("Candy Shop", "Close the shop window to go back")
-        local free = keepMoving
-        if free then S.shopping = nil end
-        while shown() and menu.Parent and (free or S.shopping) do task.wait(0.2) end
-    else
-        notify("Candy Shop", "The shop window didn't open")
+    shopTraveling = false
+    S.shopping = nil
+    shopBusy = false
+    if not ok then
+        notify("Candy Shop", "Error: " .. tostring(err), 6)
     end
-    comeBack()
 end
 
 local function withShop(fn)
@@ -5423,6 +5518,7 @@ local function withShop(fn)
     local ok, err = pcall(fn)
     shopBusy = false
     if not ok then
+        shopTraveling = false
         S.shopping = nil
         notify("Candy Shop", "Error: " .. tostring(err), 6)
     end
@@ -5445,24 +5541,48 @@ local function due(b, margin)
         and expiry(id) - workspace:GetServerTimeNow() < (refillMin + margin) * 60
 end
 
+local function purchaseBoost(remote, boost, statusCallback)
+    local id, title, cost = boost[1], boost[2], boost[3]
+    if not remote or candies() < cost then return false, "not enough Candies" end
+
+    local beforeExpiry = expiry(id)
+    local beforeCandies = candies()
+    if statusCallback then statusCallback("buying " .. title .. " (" .. beforeCandies .. " Candies)") end
+
+    local sent, sendError = pcall(send, remote, true, "buy", "boost:" .. id, beforeExpiry)
+    if not sent then
+        retryAt[id] = os.clock() + 3
+        return false, tostring(sendError)
+    end
+
+    -- FireServer has no return value, so confirm the purchase from replicated
+    -- expiry/currency changes instead of blindly firing again every 0.1 sec.
+    local confirmed = waitFor(2.5, function()
+        return expiry(id) > beforeExpiry or candies() < beforeCandies
+    end)
+    if confirmed then
+        retryAt[id] = nil
+        return true
+    end
+
+    retryAt[id] = os.clock() + 3
+    return false, "server did not confirm the purchase"
+end
+
 local function buyTrip()
     local comeBack = goToShop()
     if not comeBack then
-        for _, b in ipairs(BOOSTS) do retryAt[b[1]] = os.clock() + 300 end
+        for _, b in ipairs(BOOSTS) do retryAt[b[1]] = os.clock() + 5 end
         return
     end
     local remote = rEvents:FindFirstChild("WinterRequest")
     for _, b in ipairs(BOOSTS) do
-        local id, title, cost = b[1], b[2], b[3]
         if remote and due(b, 10) then
             for _ = 1, perTrip do
-                if not S.autoBuy or candies() < cost then break end
-                local before = expiry(id)
-                buySay("buying " .. title)
-                send(remote, true, "buy", "boost:" .. id, before)
-                if not waitFor(3, function() return expiry(id) > before end) then
-                    retryAt[id] = os.clock() + 300
-                    notify("Candy Shop", "Couldn't buy " .. title .. ", trying again in 5 minutes", 6)
+                if not S.autoBuy or candies() < b[3] then break end
+                local purchased = purchaseBoost(remote, b, buySay)
+                if not purchased then
+                    notify("Candy Shop", "Couldn't confirm " .. b[2] .. "; it will retry shortly", 5)
                     break
                 end
             end
@@ -5684,9 +5804,14 @@ end)
 
 Santa:AddHeader("Candy Shop")
 Santa:AddButton("Open Candy Shop (teleports there and back)", function()
-    task.spawn(withShop, openShop)
+    task.spawn(openShop)
 end)
-Santa:AddSwitch("Keep auto movement on at Candy Shop", function(on) keepMoving = on end)
+Santa:AddSwitch("Keep auto movement on at Candy Shop", function(on)
+    keepMoving = on
+    if activeShopSession() and not shopTraveling then
+        if on then S.shopping = nil else S.shopping = true end
+    end
+end):Set(true)
 
 buyStatus = Santa:AddLabel("Auto buy: off")
 Santa:AddSwitch("Auto buy selected boosts", function(on)
@@ -5736,21 +5861,34 @@ Santa:AddHeader("Spam Buy Boosts")
     local function spamTrip()
         local comeBack = goToShop()
         if not comeBack then
-            task.wait(10)
+            task.wait(5)
             return
         end
-        while S.spam == spam and affordable() do
-            local remote = rEvents:FindFirstChild("WinterRequest")
-            if not remote then break end
+        local remote = rEvents:FindFirstChild("WinterRequest")
+        if not remote then
+            say_("WinterRequest remote not found")
+            comeBack()
+            return
+        end
+
+        while S.spam == spam and next(spam) do
+            local attempted = false
             for _, b in ipairs(BOOSTS) do
                 local id = b[1]
-                if S.spam == spam and spam[id] and candies() >= b[3] then
-                    say_("buying " .. b[2] .. " (" .. candies() .. " Candies)")
-                    send(remote, true, "buy", "boost:" .. id, expiry(id))
-                    task.wait(0.1)
+                if S.spam == spam and spam[id] and candies() >= b[3]
+                    and os.clock() >= (retryAt[id] or 0) then
+                    attempted = true
+                    local purchased = purchaseBoost(remote, b, say_)
+                    if not purchased then
+                        say_("waiting to retry " .. b[2])
+                    end
                 end
             end
-            task.wait(0.1)
+            if not affordable() then
+                say_("not enough Candies")
+                break
+            end
+            if not attempted then task.wait(0.25) end
         end
         comeBack()
     end
