@@ -6113,6 +6113,11 @@ new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = BLACK, BorderSize
 local focus = new("UIStroke", {Color = WHITE, Thickness = 3, Transparency = 0.8,
 	ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = card})
 
+local bar = new("Frame", {Size = UDim2.new(1, 0, 0, 36), BackgroundColor3 = C.bg, BackgroundTransparency = 0.15,
+	BorderSizePixel = 0, Parent = card}, {corner(12)})
+label({Text = "Now Playing", Font = Enum.Font.BuilderSansBold, TextSize = 17, Position = UDim2.fromOffset(16, 0),
+	Size = UDim2.new(1, -32, 1, 0), Parent = bar})
+
 label({Text = NAME, Font = Enum.Font.BuilderSansBold, TextSize = 24, Position = UDim2.fromOffset(16, 138),
 	Size = UDim2.new(1, -32, 0, 28), Parent = card})
 local dot = new("Frame", {Position = UDim2.fromOffset(16, 172), Size = UDim2.fromOffset(9, 9),
