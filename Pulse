@@ -3235,7 +3235,7 @@ local PACE = {
     rep = 0.1, punch = 0.3, slam = 0.5, stomp = 0.5,
     proteinEgg = 0.25,
     equipPetEvent = 0.55, brawlEvent = 0.3,
-    openCrystalRemote = 0.65, sellPetEvent = 1.1, sellPowerUpEvent = 0.35,
+    openCrystalRemote = 0.65, sellPetEvent = 1.1, sellPowerUpEvent = 0.35, petEvolveEvent = 1.1, evolvePowerUpEvent = 1.1,
     rebirthRemote = 0.5, changeSpeedSizeRemote = 0.5, openFortuneWheelRemote = 1,
     areaTravelRemote = 1, cPetShopRemote = 0.25, ultimatesRemote = 0.5, giftRemote = 0.25,
     WinterRequest = 0.5,
@@ -3458,7 +3458,7 @@ Main:Show()
     S.stopAll = stopAll
 end)()
 
-Info:AddHeader("UNIFIED HUB  -  Muscle Legends  (fast sell)")
+Info:AddHeader("UNIFIED HUB  -  Muscle Legends  (auto evolve)")
 Info:AddButton("Infinite Yield", function()
     loadstring(game:HttpGet("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source"))()
 end)
@@ -4990,6 +4990,55 @@ Inv:AddHeader("Crystals")
     end)
     Inv:AddSwitch("Auto Sell (only the ones you switch on below)", sellLoop)
     sellStatus = Inv:AddLabel("Auto Sell: off")
+    local evolveStatus
+    local evolveTried, evolved = {}, 0
+    -- 5 unevolved copies make one evolved one; names on the sell list or with a locked copy are left alone
+    local function findReady(folderName, class)
+        local counts, first, locked = {}, {}, {}
+        local root = LP:FindFirstChild(folderName)
+        for _, rarity in ipairs(root and root:GetChildren() or {}) do
+            for _, item in ipairs(rarity:IsA("Folder") and rarity:GetChildren() or {}) do
+                if item:IsA(class) and not item:FindFirstChild("evolved") then
+                    local n = item.Name
+                    counts[n] = (counts[n] or 0) + 1
+                    first[n] = first[n] or item
+                    if item:FindFirstChild("locked") then locked[n] = true end
+                end
+            end
+        end
+        for n, count in pairs(counts) do
+            local key = folderName .. n
+            if count >= 5 and not sell[n] and not locked[n] and os.clock() - (evolveTried[key] or -100) >= 10 then
+                return n, first[n], key, count
+            end
+        end
+    end
+    local function evolveStep()
+        local name, _, key, count = findReady("petsFolder", "StringValue")
+        local remote = rEvents:FindFirstChild("petEvolveEvent")
+        local args = name and {"evolvePet", name}
+        if not name then
+            local item
+            name, item, key, count = findReady("powerUpsFolder", "ParticleEmitter")
+            remote = rEvents:FindFirstChild("evolvePowerUpEvent")
+            args = name and {"evolvePowerUp", item}
+        end
+        if not name then
+            evolveStatus.Text = ("Auto Evolve: %d requested, nothing with 5 copies right now"):format(evolved)
+            return
+        end
+        if not remote then evolveStatus.Text = "Auto Evolve: the game's evolve remote was not found" return end
+        evolveTried[key] = os.clock()
+        send(remote, true, args[1], args[2])
+        evolved = evolved + 1
+        evolveStatus.Text = ("Auto Evolve: evolving %s (%d copies)"):format(name, count)
+    end
+    Inv:AddSwitch("Auto Evolve (pets and auras)", loopSwitch("autoEvolve", 1.2, evolveStep, function(on)
+        if on then evolveTried, evolved = {}, 0 else evolveStatus.Text = "Auto Evolve: off" end
+    end))
+    evolveStatus = Inv:AddLabel("Auto Evolve: off")
+    Inv:AddLabel("Uses up 5 copies each time. Lock a pet, or switch it on in a Sell list, to leave it out.")
+
     for _, crystal in ipairs(order) do
         local folder = Inv:AddFolder("Sell list: " .. crystal)
         for _, pet in ipairs(contents[crystal]) do
@@ -6389,7 +6438,7 @@ local MAX_USERS = 4
 local MAIN, GUEST = "@main", "@guest"
 local active, managing = nil, false
 
-local NO_RESTORE = {["Auto Sell (only the ones you switch on below)"] = true, ["Spectate"] = true,
+local NO_RESTORE = {["Auto Evolve (pets and auras)"] = true, ["Auto Sell (only the ones you switch on below)"] = true, ["Spectate"] = true,
 	["Follow Player"] = true, ["Lock Position"] = true, ["Black Screen (disable 3D rendering)"] = true}
 local NO_FIELD = {["Equip 8x pet (damage / durability)"] = true, ["Add to Whitelist"] = true, ["Add to Kill List"] = true,
 	["Spectate Target"] = true, ["Follow / Teleport To"] = true, ["Choose Player"] = true,
