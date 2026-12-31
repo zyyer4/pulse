@@ -3725,74 +3725,54 @@ Main:AddSwitch("Remove Ad Portals", function(on)
 end)
 
 do
-    local enabled, original, copy, scroller, seen = false, nil, nil, nil, nil
+    local window
 
-    local function remove()
-        if copy then copy:Destroy() end
-        if original then original.Enabled = true end
-        original, copy, scroller, seen = nil, nil, nil, nil
+    local function close()
+        if window then window:Destroy() window = nil end
     end
 
-    local function update()
+    local function read()
         local folder = workspace:FindFirstChild("leaderboardFolder")
         local board = folder and folder:FindFirstChild("durabilityLeaderboard")
-        local source = board and board:FindFirstChild("leaderboardGui", true)
-        local list = source and source:FindFirstChild("playerList")
-        local inner = list and list:FindFirstChild("innerFrame")
-        if not inner then remove() return end
-
-        if source ~= original or not (copy and copy.Parent) then
-            remove()
-            original = source
-            copy = source:Clone()
-            copy.Name = "PulseDurabilityBoard"
-            copy.Adornee = source.Adornee or source.Parent
-            copy.ResetOnSpawn = false
-            copy.Enabled = true
-            for _, name in ipairs({"playerList", "upArrow", "downArrow"}) do
-                local old = copy:FindFirstChild(name)
-                if old then old:Destroy() end
-            end
-            scroller = Instance.new("ScrollingFrame")
-            scroller.AnchorPoint, scroller.Position, scroller.Size = list.AnchorPoint, list.Position, list.Size
-            scroller.BackgroundTransparency, scroller.BorderSizePixel = 1, 0
-            scroller.ScrollBarThickness = 18
-            scroller.ScrollBarImageColor3 = Color3.new(1, 1, 1)
-            scroller.ScrollingDirection = Enum.ScrollingDirection.Y
-            scroller.Parent = copy
-            -- in PlayerGui so it can be dragged and scrolled
-            copy.Parent = LP:FindFirstChildOfClass("PlayerGui")
-            source.Enabled = false
+        local inner = board and board:FindFirstChild("innerFrame", true)
+        local entries = {}
+        for _, e in ipairs(inner and inner:GetChildren() or {}) do
+            local r, n, a = e:FindFirstChild("rankLabel"), e:FindFirstChild("nameLabel"), e:FindFirstChild("amountLabel")
+            if r and n and a then table.insert(entries, {e.LayoutOrder, r.Text .. "   " .. n.Text .. "   " .. a.Text}) end
         end
-
-        local texts = {}
-        for _, d in ipairs(inner:GetDescendants()) do
-            if d:IsA("TextLabel") then table.insert(texts, d.Text) end
-        end
-        local now = table.concat(texts, "|")
-        if now == seen then return end
-        seen = now
-
-        local height = inner.Size.Y.Scale * list.Size.Y.Scale * source.CanvasSize.Y + inner.Size.Y.Offset
-        scroller:ClearAllChildren()
-        local rows = inner:Clone()
-        rows.AnchorPoint, rows.Position = Vector2.zero, UDim2.new()
-        rows.Size = UDim2.new(1, -20, 0, height)
-        rows.Parent = scroller
-        scroller.CanvasSize = UDim2.fromOffset(0, height)
+        table.sort(entries, function(x, y) return x[1] < y[1] end)
+        local lines = {}
+        for i, e in ipairs(entries) do lines[i] = e[2] end
+        return lines
     end
 
     Main:AddSwitch("Durability Leaderboard Scroll Bar", function(on)
-        enabled = on
-        if not on then remove() return end
+        close()
+        if not on then return end
+        window = new("ScreenGui", {Name = "PulseDurabilityBoard", ResetOnSpawn = false, DisplayOrder = 135,
+            Parent = LP:FindFirstChildOfClass("PlayerGui")})
+        local mine = window
+        local box = new("Frame", {Position = UDim2.new(1, -340, 0.2, 0), Size = UDim2.fromOffset(320, 360),
+            BackgroundColor3 = C.panel, Active = true, Draggable = true, Parent = window}, {corner(10)})
+        local title = label({Text = "  Top Durability", TextSize = 18, Size = UDim2.new(1, 0, 0, 34), Parent = box})
+        local scroll = new("ScrollingFrame", {Position = UDim2.fromOffset(8, 38), Size = UDim2.new(1, -16, 1, -46),
+            BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 14,
+            CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = box})
+        local text = label({Text = "Walk near the durability board to load it", TextSize = 15, TextWrapped = true,
+            TextYAlignment = Enum.TextYAlignment.Top, AutomaticSize = Enum.AutomaticSize.Y,
+            Size = UDim2.new(1, -18, 0, 30), Parent = scroll})
         task.spawn(function()
-            while enabled and screen.Parent do
-                pcall(update)
-                task.wait(1)
+            while window == mine and screen.Parent do
+                local lines = read()
+                if #lines > 0 then
+                    text.Text = table.concat(lines, "\n")
+                    title.Text = "  Top Durability (" .. #lines .. ")"
+                end
+                task.wait(2)
             end
         end)
     end)
-    screen.Destroying:Connect(function() enabled = false remove() end)
+    screen.Destroying:Connect(close)
 end
 
 Main:AddHeader("Performance")
