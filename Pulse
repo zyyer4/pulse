@@ -439,6 +439,7 @@ local GAMES = {
 	{name = "Killing", icon = "☠", color = Color3.fromRGB(128, 34, 62), line = "Auto kill, lists, brawls and spectate", done = 0},
 	{name = "Warrior Killer", icon = "⚔", color = Color3.fromRGB(186, 46, 52), line = "Million Warriors on repeat", done = 0},
 	{name = "Santa Island", icon = "❄", color = Color3.fromRGB(60, 140, 190), line = "Enemies, presents and the Candy Shop", done = 0},
+	{name = "Players", icon = "☺", color = Color3.fromRGB(70, 130, 90), line = "Stats, devices, spectate and teleport", done = 0},
 	{name = "Inventory", icon = "▣", color = Color3.fromRGB(160, 110, 50), line = "Crystals, selling and auras", done = 0},
 	{name = "Teleport", icon = "➤", color = Color3.fromRGB(140, 60, 170), line = "Jump to any island or gym", done = 0},
 	{name = "Stats", icon = "▥", color = Color3.fromRGB(15, 130, 135), line = "Your session and other players", done = 0},
@@ -2812,6 +2813,9 @@ local function icon(parent, name, base, z)
 				s(50 - side * 27, 77, 10, 22, rgb(110, 64, 40), 0.4, 45 * side)
 				s(50 - side * 35, 85, 13, 13, GOLD, 0.5)
 			end
+		elseif name == "Players" then
+			s(34, 36, 28, 28, SHADE, 0.5); s(34, 72, 42, 36, SHADE, 0.4)
+			s(64, 42, 34, 34, WHITE, 0.5); s(64, 79, 52, 38, WHITE, 0.4)
 		elseif name == "Santa Island" then
 			s(50, 86, 92, 20, rgb(246, 214, 146), 0.5); s(50, 76, 12, 18, rgb(120, 76, 44), 0.2)
 			for i, w in ipairs({24, 40, 56}) do
@@ -2965,7 +2969,7 @@ end)()
 
 ;(function()
 local WHITE = Color3.new(1, 1, 1)
-local BIG, SMALL, GAP = 132, 88, 10
+local BIG, SMALL, GAP = 132, 82, 10
 
 for _, t in ipairs(tiles) do
 	t.button:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 12)
@@ -3374,6 +3378,7 @@ local Farm = window:AddTab("Farming")
 local Kill = window:AddTab("Killing")
 local MW = window:AddTab("Warrior Killer")
 local Santa = window:AddTab("Santa Island")
+local PlayersTab = window:AddTab("Players")
 local Inv = window:AddTab("Inventory")
 local Tele = window:AddTab("Teleport")
 local StatsT = window:AddTab("Stats")
@@ -3384,7 +3389,7 @@ Main:Show()
 ;(function()
     local keepOn = {["Show Pets"] = true, ["Show Other Pets"] = true, ["Teleport to targets while killing"] = true, ["Keep auto movement on at Candy Shop"] = true}
     local switches = {}
-    for _, tab in ipairs({Info, Main, Rebirth, Farm, Kill, MW, Santa, Inv, Tele, StatsT, Calc}) do
+    for _, tab in ipairs({Info, Main, Rebirth, Farm, Kill, MW, Santa, PlayersTab, Inv, Tele, StatsT, Calc}) do
         local add = tab.AddSwitch
         tab.AddSwitch = function(self, name, callback)
             local entry = {on = false, callback = callback}
@@ -6718,6 +6723,189 @@ settingsFolder:AddTextBox("Purchases per boost each trip (default 1)", function(
 end, {["clear"] = false})
 end)()
 
+;(function()
+	local target, distance, alerts = nil, 3, false
+	local info, list
+
+	local function rootOf(p)
+		local c = p and p.Character
+		return c and c:FindFirstChild("HumanoidRootPart")
+	end
+	local function humanoidOf(p)
+		local c = p and p.Character
+		return c and c:FindFirstChildOfClass("Humanoid")
+	end
+	local function chosen()
+		if target and target.Parent == Players then return target end
+		notify("Players", "Pick a player first")
+	end
+	local function studs(p)
+		local mine, theirs = hrp(), rootOf(p)
+		return mine and theirs and (mine.Position - theirs.Position).Magnitude
+	end
+	local function device(p)
+		-- your own device is read here; others only if the game's server shares it
+		local d = p:GetAttribute("Device")
+		if d then return d end
+		if p ~= LP then return "not shared" end
+		if game:GetService("GuiService"):IsTenFootInterface() then return "Console" end
+		if UIS.TouchEnabled and not UIS.MouseEnabled then
+			local view = workspace.CurrentCamera.ViewportSize
+			return math.min(view.X, view.Y) >= 600 and "Tablet" or "Mobile"
+		end
+		return "PC"
+	end
+	local function goTo(p)
+		local theirs = rootOf(p)
+		if not theirs then return false end
+		tp(theirs.CFrame * CFrame.new(0, 0, distance))
+		return true
+	end
+	local function busy()
+		return S.hunt or S.shopping or S.pickupBusy or S.mwKiller or S.king or S.cycle or S.follow or S.armTP
+	end
+
+	PlayersTab:AddHeader("Selected Player")
+	playerDrop(PlayersTab, "Select Player", function(p) target = p end)
+	PlayersTab:AddButton("Select nearest player", function()
+		local best, bestDist
+		for _, p in ipairs(Players:GetPlayers()) do
+			local d = p ~= LP and studs(p)
+			if d and (not bestDist or d < bestDist) then best, bestDist = p, d end
+		end
+		target = best
+		notify("Players", best and ("Selected " .. best.DisplayName) or "Nobody nearby")
+	end)
+	PlayersTab:AddButton("Select strongest player", function()
+		local best, bestValue
+		for _, p in ipairs(Players:GetPlayers()) do
+			local v = p ~= LP and getStat(p, "Strength")
+			if v and (not bestValue or v.Value > bestValue) then best, bestValue = p, v.Value end
+		end
+		target = best
+		notify("Players", best and ("Selected " .. best.DisplayName) or "No stats found")
+	end)
+	info = PlayersTab:AddLabel("No player selected")
+
+	PlayersTab:AddHeader("Teleport and Watch")
+	PlayersTab:AddButton("Teleport to player once", function()
+		local p = chosen()
+		if p and not goTo(p) then notify("Players", "Their character isn't loaded near you") end
+	end)
+	PlayersTab:AddSwitch("Auto TP to player", loopSwitch("playerTP", 0.1, function()
+		if target and not busy() then goTo(target) end
+	end))
+	PlayersTab:AddTextBox("Studs behind them (default 3)", function(t)
+		local n = tonumber(t)
+		if n then distance = math.clamp(n, 0, 50) end
+	end)
+	PlayersTab:AddSwitch("Watch selected player", loopSwitch("playerWatch", 0.1, function()
+		local h = humanoidOf(target) or hum()
+		if h then workspace.CurrentCamera.CameraSubject = h end
+	end, function(on)
+		if not on and hum() then workspace.CurrentCamera.CameraSubject = hum() end
+	end))
+
+	PlayersTab:AddHeader("Finding People")
+	local marks = {}
+	local showAll, showOne = false, false
+	local function clearMarks()
+		for _, m in pairs(marks) do m:Destroy() end
+		table.clear(marks)
+	end
+	local function mark()
+		for _, p in ipairs(Players:GetPlayers()) do
+			local c = p.Character
+			local want = p ~= LP and c and (showAll or (showOne and p == target))
+			local m = marks[p]
+			if want and (not m or m.Parent ~= c) then
+				if m then m:Destroy() end
+				m = Instance.new("Highlight")
+				m.Name = "PulseMark"
+				m.FillTransparency = 0.75
+				m.Parent = c
+				marks[p] = m
+			elseif not want and m then
+				m:Destroy()
+				marks[p] = nil
+			end
+		end
+	end
+	local function refreshMarks()
+		if showAll or showOne then
+			if not S.playerMarks then
+				local id = {}
+				S.playerMarks = id
+				task.spawn(function()
+					while S.playerMarks == id do pcall(mark) task.wait(0.5) end
+					clearMarks()
+				end)
+			end
+		else
+			S.playerMarks = nil
+			clearMarks()
+		end
+	end
+	PlayersTab:AddSwitch("Highlight selected player", function(on) showOne = on refreshMarks() end)
+	PlayersTab:AddSwitch("Highlight all players", function(on) showAll = on refreshMarks() end)
+	PlayersTab:AddSwitch("Join and leave alerts", function(on) alerts = on end)
+	local joined = Players.PlayerAdded:Connect(function(p)
+		if alerts then notify("Player joined", p.DisplayName) end
+	end)
+	local left = Players.PlayerRemoving:Connect(function(p)
+		if alerts then notify("Player left", p.DisplayName) end
+		if marks[p] then marks[p]:Destroy() marks[p] = nil end
+		if p == target then target = nil end
+	end)
+
+	PlayersTab:AddHeader("Everyone in this Server")
+	list = PlayersTab:AddLabel("Loading...")
+
+	local function value(p, name)
+		local v = getStat(p, name)
+		return v and fmt(v.Value) or "-"
+	end
+	local function refresh()
+		local p = target
+		if p and p.Parent == Players then
+			local d = studs(p)
+			local lines = {
+				p.DisplayName .. " (@" .. p.Name .. ")",
+				"Device: " .. device(p),
+				"Account age: " .. p.AccountAge .. " days",
+				"Distance: " .. (d and (math.floor(d) .. " studs") or "not loaded"),
+			}
+			for _, def in ipairs(statDefs) do
+				table.insert(lines, def[1] .. ": " .. value(p, def[2]) .. "   (you: " .. value(LP, def[2]) .. ")")
+			end
+			info.Text = table.concat(lines, "\n")
+		else
+			info.Text = "No player selected"
+		end
+		local rows = {}
+		for _, other in ipairs(Players:GetPlayers()) do
+			local d = studs(other)
+			table.insert(rows, ("%s%s  |  %s  |  Str %s  |  Reb %s%s"):format(
+				other.DisplayName, other == LP and " (you)" or "", device(other),
+				value(other, "Strength"), value(other, "Rebirths"),
+				other ~= LP and d and ("  |  " .. math.floor(d) .. " studs") or ""))
+		end
+		list.Text = table.concat(rows, "\n")
+	end
+	task.spawn(function()
+		while screen.Parent do
+			pcall(refresh)
+			task.wait(1)
+		end
+	end)
+	screen.Destroying:Connect(function()
+		joined:Disconnect()
+		left:Disconnect()
+		S.playerMarks = nil
+		clearMarks()
+	end)
+end)()
+
 Info:AddButton("Destroy GUI", function()
     if Library.destroy then Library.destroy() end
 end)
@@ -6827,9 +7015,9 @@ local MAIN, GUEST = "@main", "@guest"
 local active, managing = nil, false
 
 local NO_RESTORE = {["Auto Evolve (pets and auras)"] = true, ["Auto Sell (only the ones you switch on below)"] = true, ["Spectate"] = true,
-	["Follow Player"] = true, ["Lock Position"] = true, ["Black Screen (disable 3D rendering)"] = true}
+	["Follow Player"] = true, ["Watch selected player"] = true, ["Auto TP to player"] = true, ["Lock Position"] = true, ["Black Screen (disable 3D rendering)"] = true}
 local NO_FIELD = {["Equip 8x pet (damage / durability)"] = true, ["Add to Whitelist"] = true, ["Add to Kill List"] = true,
-	["Spectate Target"] = true, ["Follow / Teleport To"] = true, ["Choose Player"] = true,
+	["Spectate Target"] = true, ["Select Player"] = true, ["Follow / Teleport To"] = true, ["Choose Player"] = true,
 	["Kill list by display-name keyword (clan tag)"] = true, ["Amount"] = true}
 local LOOK = {"reducedMotion", "boldText", "particles", "clock24", "volume", "muted"}
 
@@ -7094,6 +7282,53 @@ Library.profileName = function() return displayName(active) end
 end
 end
 
+end)()
+
+-- device tag beside your rank (only visible on your own screen)
+;(function()
+	local SEP = " · "
+	local function detect()
+		if GuiService:IsTenFootInterface() then return "🎮 Console" end
+		if UIS.TouchEnabled and not UIS.MouseEnabled then
+			local view = workspace.CurrentCamera.ViewportSize
+			return math.min(view.X, view.Y) >= 600 and "📱 Tablet" or "📱 Mobile"
+		end
+		return "🖥️ PC"
+	end
+	local suffix = SEP .. detect()
+	local links, labels, character = {}, {}, nil
+
+	local function hook(label)
+		if labels[label] or not (label:IsA("TextLabel") and label.Name == "rankLabel") then return end
+		local size, pos = label.Size, label.Position
+		labels[label] = {size = size, pos = pos}
+		local extra = size.X.Scale * 0.8
+		label.Size = UDim2.new(size.X.Scale + extra, size.X.Offset, size.Y.Scale, size.Y.Offset)
+		label.Position = UDim2.new(pos.X.Scale - extra * (0.5 - label.AnchorPoint.X), pos.X.Offset, pos.Y.Scale, pos.Y.Offset)
+		local function update()
+			if label.Text:sub(-#suffix) ~= suffix then label.Text = label.Text .. suffix end
+		end
+		table.insert(links, label:GetPropertyChangedSignal("Text"):Connect(update))
+		update()
+	end
+
+	local function watch(c)
+		if character then character:Disconnect() end
+		character = c.DescendantAdded:Connect(hook)
+		for _, d in ipairs(c:GetDescendants()) do hook(d) end
+	end
+	local spawned = player.CharacterAdded:Connect(watch)
+	if player.Character then watch(player.Character) end
+
+	screen.Destroying:Connect(function()
+		spawned:Disconnect()
+		if character then character:Disconnect() end
+		for _, link in ipairs(links) do link:Disconnect() end
+		for label, old in pairs(labels) do
+			if label.Text:sub(-#suffix) == suffix then label.Text = label.Text:sub(1, -#suffix - 1) end
+			label.Size, label.Position = old.size, old.pos
+		end
+	end)
 end)()
 
 startup()
