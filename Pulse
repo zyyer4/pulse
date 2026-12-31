@@ -5463,17 +5463,22 @@ local places = {
     {"Tiny Island", CFrame.new(-34, 7, 1903)},
     {"Frost Gym", CFrame.new(-2600, 4, -404)},
     {"Mythical Gym", CFrame.new(2255, 7, 1071)},
-    {"Infernal Gym", CFrame.new(-6768, 7, -1287)},
+    {"Eternal Gym (Infernal)", CFrame.new(-6768, 7, -1287)},
     {"Legend Gym", CFrame.new(4604, 991, -3887)},
     {"Muscle King Gym", CFrame.new(-8646, 17, -5738)},
     {"Jungle Gym", CFrame.new(-8659, 6, 2384)},
     {"Secret Area", CFrame.new(1947, 2, 6191)},
+    {"Legend Beach", CFrame.new(470, 7, -321)},
+    {"Battle Island", CFrame.new(-5216, 65, 3807)},
+    {"Christmas Island", CFrame.new(8000, 24, 6000)},
     {"Brawl Regular", CFrame.new(-1849, 20, -6335)},
     {"Brawl Desert", CFrame.new(960, 17, -7398)},
     {"Brawl Lava", CFrame.new(4471, 119, -8836)},
 }
 for _, p in ipairs(places) do
     Tele:AddButton(p[1], function()
+        -- load far islands first so you don't fall through
+        pcall(function() LP:RequestStreamAroundAsync(p[2].Position) end)
         tp(p[2])
         notify("Teleport", "Teleported to " .. p[1], 2)
     end)
