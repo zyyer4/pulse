@@ -5072,6 +5072,23 @@ Inv:AddHeader("Auto Trade")
         logUntil, logWith = os.clock() + 45, player.Name
     end
 
+    local function allPets()
+        local out = {}
+        local folder = LP:FindFirstChild("petsFolder")
+        for _, rarity in ipairs(folder and folder:GetChildren() or {}) do
+            for _, pet in ipairs(rarity:GetChildren()) do table.insert(out, pet) end
+        end
+        return out
+    end
+    local function wornPets()
+        local set = {}
+        local slots = LP:FindFirstChild("equippedPets")
+        for _, slot in ipairs(slots and slots:GetChildren() or {}) do
+            local ref = slot:FindFirstChild("petReference")
+            if ref and ref.Value then set[ref.Value] = true end
+        end
+        return set
+    end
     local function keyOf(pet)
         return pet.Name .. (pet:FindFirstChild("evolved") and " [Evolved]" or " [Unevolved]")
     end
@@ -5083,11 +5100,9 @@ Inv:AddHeader("Auto Trade")
     end
     -- selected, unlocked, not equipped
     local function tradable()
-        local _, worn = frEquipped()
-        local isWorn = {}
-        for _, p in ipairs(worn) do isWorn[p] = true end
+        local isWorn = wornPets()
         local out = {}
-        for _, pet in ipairs(frAllPets()) do
+        for _, pet in ipairs(allPets()) do
             local locked = pet:FindFirstChild("locked")
             if chosen[keyOf(pet)] and not isWorn[pet]
                 and not (locked and locked:IsA("BoolValue") and locked.Value) then
@@ -5108,12 +5123,14 @@ Inv:AddHeader("Auto Trade")
         for _, e in ipairs(entries) do pcall(function() e:Remove() end) end
         entries = {}
         local counts, keys = {}, {}
-        for _, pet in ipairs(frAllPets()) do
+        for _, pet in ipairs(allPets()) do
             local key = keyOf(pet)
             if not counts[key] then table.insert(keys, key) end
             counts[key] = (counts[key] or 0) + 1
         end
         table.sort(keys)
+        chosenLabel.Text = #keys == 0 and "No pets found yet - press Refresh Pet List" or chosenLabel.Text
+        if #keys > 0 then showChosen() end
         for _, key in ipairs(keys) do
             table.insert(entries, petDrop:Add(key .. " x" .. counts[key]))
         end
@@ -5241,9 +5258,19 @@ Inv:AddHeader("Auto Trade")
         local removed = folder.DescendantRemoving:Connect(function(item)
             if os.clock() < logUntil and isPet(item) then record("Sent", item, logWith) end
         end)
-        status.Destroying:Connect(function() added:Disconnect() removed:Disconnect() end)
+        local queued = false
+        local function queueRefresh()
+            if queued then return end
+            queued = true
+            task.delay(1, function() queued = false refresh() end)
+        end
+        local listAdded = folder.DescendantAdded:Connect(queueRefresh)
+        local listRemoved = folder.DescendantRemoving:Connect(queueRefresh)
+        queueRefresh()
+        status.Destroying:Connect(function()
+            added:Disconnect() removed:Disconnect() listAdded:Disconnect() listRemoved:Disconnect()
+        end)
     end)
-    task.defer(refresh)
 end)()
 
 local auraList = {
