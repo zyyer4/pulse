@@ -3458,7 +3458,7 @@ Main:Show()
     S.stopAll = stopAll
 end)()
 
-Info:AddHeader("UNIFIED HUB  -  Muscle Legends")
+Info:AddHeader("UNIFIED HUB  -  Muscle Legends  (fast sell)")
 Info:AddButton("Infinite Yield", function()
     loadstring(game:HttpGet("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source"))()
 end)
