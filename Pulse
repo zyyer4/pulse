@@ -5069,6 +5069,7 @@ Inv:AddHeader("Auto Trade")
     local history, historyLabels = {}, {}
     local logUntil, logWith = 0, nil
     local tradeStartedFor, tradeReadyAt = nil, 0
+    local lastAcceptReadyAt = 0
     local incomingRequestFor = nil
     local function expectTrade(player)
         logUntil, logWith = os.clock() + 45, player.Name
@@ -5183,16 +5184,49 @@ Inv:AddHeader("Auto Trade")
             send(remote, true, "requestAccepted", a2)
         elseif action == "startTrading" and a2 == partner then
             tradeStartedFor = a2
-            tradeReadyAt = 0
+            tradeReadyAt, lastAcceptReadyAt = 0, 0
             expectTrade(a2)
         elseif action == "tradeState" and type(a2) == "table" then
             tradeReadyAt = os.clock() + math.max(0, tonumber(a2.lockFor) or 0)
         elseif action == "tradeComplete" or action == "cancelTrade" then
             if a2 == partner or action == "tradeComplete" then
-                tradeStartedFor, tradeReadyAt, incomingRequestFor = nil, 0, nil
+                tradeStartedFor, tradeReadyAt, lastAcceptReadyAt, incomingRequestFor = nil, 0, 0, nil
             end
         end
     end)
+
+    -- Coordinate-based confirmation: click Point 1, then Point 2.
+    -- Coordinates are screen pixels captured by the two-point locator.
+    local VirtualInputManager = game:GetService("VirtualInputManager")
+    local ACCEPT_POINT_1 = Vector2.new(759, 230)
+    local ACCEPT_POINT_2 = Vector2.new(355, 396)
+
+    local function clickScreen(point)
+        VirtualInputManager:SendMouseButtonEvent(point.X, point.Y, 0, true, game, 1)
+        task.wait(0.10)
+        VirtualInputManager:SendMouseButtonEvent(point.X, point.Y, 0, false, game, 1)
+    end
+
+    -- Each new tradeState lock creates one confirmation opportunity.
+    -- Click both configured locations in order instead of sending acceptTrade.
+    local function tryAutoAccept()
+        if not partner or tradeStartedFor ~= partner or tradeReadyAt <= 0 then return false end
+        local now = os.clock()
+        if now < tradeReadyAt or tradeReadyAt <= lastAcceptReadyAt then return false end
+
+        local ok, err = pcall(function()
+            clickScreen(ACCEPT_POINT_1)
+            task.wait(0.25)
+            clickScreen(ACCEPT_POINT_2)
+        end)
+        if not ok then
+            warn("Pulse Auto Accept coordinate click failed: " .. tostring(err))
+            return false
+        end
+
+        lastAcceptReadyAt = tradeReadyAt
+        return true
+    end
 
     local function step()
         local id = S.autoTrade
@@ -5230,16 +5264,13 @@ Inv:AddHeader("Auto Trade")
         if offered == 0 then
             status.Text = "Auto Trade: no eligible pets remained when the trade opened"
         elseif autoAccept then
-            status.Text = "Auto Trade: waiting for the game's confirmation lock"
-            local readyDeadline = os.clock() + 10
-            while alive() and tradeStartedFor == partner and tradeReadyAt == 0 and os.clock() < readyDeadline do task.wait(0.1) end
-            if alive() and tradeStartedFor == partner then
-                local waitFor = math.max(0, tradeReadyAt - os.clock())
-                if waitFor > 0 then task.wait(waitFor) end
-                if alive() and tradeStartedFor == partner then
-                    send(remote, true, "acceptTrade", partner)
-                    status.Text = "Auto Trade: confirmation sent to " .. partner.Name
+            status.Text = "Auto Trade: confirming trade with " .. partner.Name
+            local acceptDeadline = os.clock() + 30
+            while alive() and tradeStartedFor == partner and os.clock() < acceptDeadline do
+                if tryAutoAccept() then
+                    status.Text = "Auto Trade: confirmation sent; watching for next trade state"
                 end
+                task.wait(0.15)
             end
         else
             status.Text = ("Auto Trade: offered %d pets; review and accept in-game"):format(offered)
@@ -5256,9 +5287,8 @@ Inv:AddHeader("Auto Trade")
         if not receiving then return end
         if not partner or partner.Parent ~= Players then
             receiveStatus.Text = "Auto Receive: pick the sender in Trade With"
-        elseif tradeStartedFor == partner and autoAccept then
-            if tradeReadyAt > 0 and os.clock() >= tradeReadyAt then
-                send(remote, true, "acceptTrade", partner)
+        elseif tradeStartedFor == partner then
+            if tryAutoAccept() then
                 receiveStatus.Text = "Auto Receive: confirmation sent for " .. partner.Name
             else
                 receiveStatus.Text = "Auto Receive: waiting for trade confirmation lock"
