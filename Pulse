@@ -4908,6 +4908,89 @@ local ringPart
     end)
 end)()
 
+Inv:AddHeader("Pack Pet Loadouts")
+;(function()
+    local function packSlots()
+        local n = (LP.MembershipType == Enum.MembershipType.Premium) and 3 or 2
+        local gp = LP:FindFirstChild("ownedGamepasses")
+        if gp and gp:FindFirstChild("+2 Pet Slots") then n += 2 end
+        local uf = LP:FindFirstChild("ultimatesFolder")
+        local extra = uf and uf:FindFirstChild("+1 Pet Slot")
+        if extra and (extra:IsA("IntValue") or extra:IsA("NumberValue")) then
+            n += math.max(0, extra.Value)
+        end
+        return math.clamp(math.floor(n), 1, 10)
+    end
+
+    local function packPetMatches(pet, term)
+        local name = tostring(pet.Name):lower()
+        local chosen = pet:FindFirstChild("chosenName")
+        local display = chosen and tostring(chosen.Value):lower() or ""
+        return name:find(term, 1, true) ~= nil or display:find(term, 1, true) ~= nil
+    end
+
+    local function equipPack(term, displayName)
+        local folder = LP:FindFirstChild("petsFolder")
+        local remote = rEvents:FindFirstChild("equipPetEvent")
+        if not folder or not remote then
+            notify("Pack Pet Loadout", "Pet inventory or equip remote was not found")
+            return
+        end
+
+        local matches = {}
+        for _, category in ipairs(folder:GetChildren()) do
+            for _, pet in ipairs(category:GetChildren()) do
+                if pet:IsA("StringValue") and packPetMatches(pet, term) then
+                    table.insert(matches, pet)
+                end
+            end
+        end
+
+        if #matches == 0 then
+            notify("Pack Pet Loadout", "No owned " .. displayName .. " pets found")
+            return
+        end
+
+        local limit = packSlots()
+        local count = math.min(#matches, limit)
+        local equipped = LP:FindFirstChild("equippedPets")
+        if equipped then
+            for _, slot in ipairs(equipped:GetChildren()) do
+                local ref = slot:FindFirstChild("petReference")
+                local pet = ref and ref:IsA("ObjectValue") and ref.Value
+                if pet then
+                    send(remote, true, "unequipPet", pet)
+                    task.wait(0.08)
+                end
+            end
+        end
+
+        for i = 1, count do
+            if matches[i].Parent then
+                send(remote, true, "equipPet", matches[i])
+                task.wait(0.12)
+            end
+        end
+
+        notify("Pack Pet Loadout", ("Equipping %d/%d %s (slot limit: %d)"):format(
+            count, #matches, displayName, limit))
+    end
+
+    Inv:AddButton("Equip All Speedy Sally", function()
+        equipPack("sally", "Speedy Sally")
+    end)
+    Inv:AddButton("Equip All Sarge", function()
+        equipPack("sarge", "Sarge")
+    end)
+    Inv:AddButton("Equip All Chaos Sorcerer", function()
+        equipPack("chaos", "Chaos Sorcerer")
+    end)
+    Inv:AddButton("Equip All Small Fry", function()
+        equipPack("small fry", "Small Fry")
+    end)
+    Inv:AddLabel("Each button equips as many matching owned copies as your current pet slots allow, replacing your existing loadout.")
+end)()
+
 Inv:AddHeader("Crystals")
 ;(function()
     local order = {"Sky Eclipse Crystal", "Battle Legends Crystal", "Dark Nebula Crystal", "Galaxy Oracle Crystal"}
