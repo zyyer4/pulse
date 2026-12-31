@@ -5902,7 +5902,7 @@ function mw.start(island, statusLabel)
     task.spawn(function()
         while S.mwKiller == id do
             if not mw.noPunch then pcall(mw.punch, mw.curRoot) end
-            task.wait(0.05)
+            task.wait(mw.lowLag and 0.15 or 0.05)
         end
         mw.curRoot = nil
     end)
@@ -6003,6 +6003,57 @@ mw.status = warriorStatus
 warriorSw = MW:AddSwitch("Million Warrior Killer", killerSwitch("Battle Island", warriorStatus, function() return santaSw end))
 MW:AddSwitch("Skip portal (stay registered on your current island)", function(on) mw.noPortal = on end)
 MW:AddSwitch("Don't use script auto punch", function(on) mw.noPunch = on end)
+do
+    -- stops the game's effect scripts so hit effects are never created
+    local stopped = {}
+    local function setEffects(off)
+        if not off then
+            for _, script_ in ipairs(stopped) do pcall(function() script_.Disabled = false end) end
+            table.clear(stopped)
+            return
+        end
+        local scripts = LP:FindFirstChild("PlayerScripts")
+        local pg = LP:FindFirstChildOfClass("PlayerGui")
+        local layer = pg and pg:FindFirstChild("statEffectsGui")
+        local found = {
+            scripts and scripts:FindFirstChild("guiDamageScript"),
+            layer and layer:FindFirstChild("statEffectsScript"),
+        }
+        local count = 0
+        for i = 1, 2 do
+            local script_ = found[i]
+            if script_ and not script_.Disabled then
+                script_.Disabled = true
+                table.insert(stopped, script_)
+                count += 1
+            end
+        end
+        notify("Low Lag", count .. " of 2 effect scripts stopped")
+    end
+    MW:AddSwitch("Low lag mode (no hit effects or popups)", function(on)
+        mw.lowLag = on
+        setEffects(on)
+    end)
+end
+
+MW:AddButton("Turn off Fast Tools", function()
+    for _, e in ipairs(switches) do
+        if e.name == "Fast Tools (no cooldown)" then e.api:Set(false) end
+    end
+    -- put the normal cooldowns back, even if the switch already showed off
+    local list = {
+        {"Punch", "attackTime", 0.35}, {"Ground Slam", "attackTime", 6}, {"Stomp", "attackTime", 7},
+        {"Handstands", "repTime", 1}, {"Pushups", "repTime", 1}, {"Weight", "repTime", 1}, {"Situps", "repTime", 1},
+    }
+    for _, i in ipairs(list) do
+        for _, parent in ipairs({LP:FindFirstChild("Backpack"), LP.Character}) do
+            local t = parent and parent:FindFirstChild(i[1])
+            local v = t and t:FindFirstChild(i[2])
+            if v then v.Value = i[3] end
+        end
+    end
+    notify("Fast Tools", "Off, normal cooldowns restored")
+end)
 MW:AddLabel("When on, the script only moves you. Punch yourself or with the game's own auto. Also applies to the Santa killer.")
 
 do
