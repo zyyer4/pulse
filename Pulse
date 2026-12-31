@@ -5068,19 +5068,36 @@ Inv:AddHeader("Auto Trade")
     local status, chosenLabel
     local history, historyLabels = {}, {}
     local logUntil, logWith = 0, nil
+    local tradeStartedFor, tradeReadyAt = nil, 0
+    local incomingRequestFor = nil
     local function expectTrade(player)
         logUntil, logWith = os.clock() + 45, player.Name
     end
 
+    -- The game's inventory is petsFolder/<category>/<StringValue>.
+    -- Only actual pet StringValues are offered; UI/helper descendants are ignored.
     local function allPets()
         local out = {}
         local folder = LP:FindFirstChild("petsFolder")
-        for _, item in ipairs(folder and folder:GetDescendants() or {}) do
-            local parent = item.Parent
-            if not item:IsA("Folder") and (parent == folder or (parent and parent:IsA("Folder"))) then
-                table.insert(out, item)
+        if not folder then return out end
+        for _, category in ipairs(folder:GetChildren()) do
+            if category:IsA("Folder") then
+                for _, pet in ipairs(category:GetChildren()) do
+                    if pet:IsA("StringValue")
+                        and not pet:FindFirstChild("untradeable")
+                        and pet.Name ~= "Flurry Scout"
+                        and pet.Name ~= "Frostwing" then
+                        table.insert(out, pet)
+                    end
+                end
             end
         end
+        table.sort(out, function(a, b)
+            if a.Name == b.Name then
+                return (a:FindFirstChild("evolved") ~= nil) and (b:FindFirstChild("evolved") == nil)
+            end
+            return a.Name < b.Name
+        end)
         return out
     end
     local function wornPets()
@@ -5101,7 +5118,6 @@ Inv:AddHeader("Auto Trade")
         table.sort(names)
         chosenLabel.Text = "Trading: " .. (#names > 0 and table.concat(names, ", ") or "nothing selected")
     end
-    -- selected, unlocked, not equipped
     local function tradable()
         local isWorn = wornPets()
         local out = {}
@@ -5115,7 +5131,10 @@ Inv:AddHeader("Auto Trade")
         return out
     end
 
-    playerDrop(Inv, "Trade With", function(p) partner = p end)
+    playerDrop(Inv, "Trade With", function(p)
+        partner = p
+        tradeStartedFor, tradeReadyAt = nil, 0
+    end)
     local petDrop = Inv:AddDropdown("Add / Remove Pet", function(text)
         local key = text:match("^(.-) x%d+$")
         if not key then return end
@@ -5133,7 +5152,6 @@ Inv:AddHeader("Auto Trade")
             counts[key] = (counts[key] or 0) + 1
         end
         table.sort(keys)
-        chosenLabel.Text = #keys == 0 and "No pets found yet - press Refresh Pet List" or chosenLabel.Text
         if #keys > 0 then showChosen() end
         for _, key in ipairs(keys) do
             table.insert(entries, petDrop:Add(key .. " x" .. counts[key]))
@@ -5143,45 +5161,90 @@ Inv:AddHeader("Auto Trade")
         local ok, err = pcall(rebuild)
         local folder = LP:FindFirstChild("petsFolder")
         debugLabel.Text = ok
-            and ("Pet list v3: petsFolder %s, %d pets read, %d choices"):format(
+            and ("Pet list v4: petsFolder %s, %d tradable pets read, %d choices"):format(
                 folder and "found" or "MISSING", #allPets(), #entries)
-            or ("Pet list v3 error: " .. tostring(err))
+            or ("Pet list error: " .. tostring(err))
     end
     Inv:AddButton("Refresh Pet List", refresh)
-    debugLabel = Inv:AddLabel("Pet list v3: not read yet - press Refresh Pet List")
+    debugLabel = Inv:AddLabel("Pet list v4: not read yet - press Refresh Pet List")
     Inv:AddButton("Clear Selection", function() table.clear(chosen) showChosen() end)
     chosenLabel = Inv:AddLabel("Trading: nothing selected")
     Inv:AddSwitch("Auto Accept (my side)", function(on) autoAccept = on end)
 
+    local remote = rEvents:WaitForChild("tradingEvent")
+    local receiving, receiveStatus, lastEvent = false, nil, nil
+    local connection = remote.OnClientEvent:Connect(function(action, a2, a3)
+        if lastEvent then
+            lastEvent.Text = "Last trade message: " .. tostring(action) .. " / " .. tostring(a2)
+        end
+        if action == "tradeRequest" and a2 == partner and receiving then
+            incomingRequestFor = a2
+            expectTrade(a2)
+            send(remote, true, "requestAccepted", a2)
+        elseif action == "startTrading" and a2 == partner then
+            tradeStartedFor = a2
+            tradeReadyAt = 0
+            expectTrade(a2)
+        elseif action == "tradeState" and type(a2) == "table" then
+            tradeReadyAt = os.clock() + math.max(0, tonumber(a2.lockFor) or 0)
+        elseif action == "tradeComplete" or action == "cancelTrade" then
+            if a2 == partner or action == "tradeComplete" then
+                tradeStartedFor, tradeReadyAt, incomingRequestFor = nil, 0, nil
+            end
+        end
+    end)
+
     local function step()
         local id = S.autoTrade
         local function alive() return id and S.autoTrade == id and partner and partner.Parent == Players end
-        local remote = rEvents:FindFirstChild("tradingEvent")
-        if not remote then status.Text = "Auto Trade: trade remote not found" return end
         if not alive() then status.Text = "Auto Trade: pick a player who is in the server" return end
         local pets = tradable()
-        if #pets == 0 then status.Text = "Auto Trade: no selected pets left to trade" return end
+        if #pets == 0 then status.Text = "Auto Trade: no selected, unlocked pets left to trade" return end
 
-        status.Text = ("Auto Trade: asking %s (%d pets left)"):format(partner.Name, #pets)
+        tradeStartedFor, tradeReadyAt = nil, 0
+        status.Text = ("Auto Trade: requesting %s (%d selected pets)"):format(partner.Name, #pets)
         expectTrade(partner)
         send(remote, true, "sendTradeRequest", partner)
-        task.wait(6)
-        for i = 1, math.min(#pets, MAX_PER_TRADE) do
+
+        -- Wait for the server's startTrading event; a fixed six-second delay can offer before the trade exists.
+        local deadline = os.clock() + 12
+        while alive() and tradeStartedFor ~= partner and os.clock() < deadline do task.wait(0.1) end
+        if not alive() then return end
+        if tradeStartedFor ~= partner then
+            status.Text = "Auto Trade: request timed out or was not accepted"
+            task.wait(2)
+            return
+        end
+
+        -- Re-check the inventory after the trade opens so removed/equipped/locked copies aren't offered.
+        pets = tradable()
+        local offered = 0
+        for _, pet in ipairs(pets) do
             if not alive() then return end
-            send(remote, true, "offerItem", pets[i])
-        end
-        task.wait(1)
-        if alive() and autoAccept then
-            status.Text = "Auto Trade: accepting, waiting for " .. partner.Name
-            for _ = 1, 3 do
-                if not alive() then return end
-                send(remote, true, "acceptTrade")
-                task.wait(3)
+            if offered >= MAX_PER_TRADE then break end
+            if pet.Parent and pet:IsA("StringValue") then
+                send(remote, true, "offerItem", pet)
+                offered += 1
             end
-        elseif alive() then
-            status.Text = "Auto Trade: pets offered, check the window and press Accept"
         end
-        task.wait(8)
+        if offered == 0 then
+            status.Text = "Auto Trade: no eligible pets remained when the trade opened"
+        elseif autoAccept then
+            status.Text = "Auto Trade: waiting for the game's confirmation lock"
+            local readyDeadline = os.clock() + 10
+            while alive() and tradeStartedFor == partner and tradeReadyAt == 0 and os.clock() < readyDeadline do task.wait(0.1) end
+            if alive() and tradeStartedFor == partner then
+                local waitFor = math.max(0, tradeReadyAt - os.clock())
+                if waitFor > 0 then task.wait(waitFor) end
+                if alive() and tradeStartedFor == partner then
+                    send(remote, true, "acceptTrade", partner)
+                    status.Text = "Auto Trade: confirmation sent to " .. partner.Name
+                end
+            end
+        else
+            status.Text = ("Auto Trade: offered %d pets; review and accept in-game"):format(offered)
+        end
+        task.wait(4)
     end
     local run = loopSwitch("autoTrade", 1, step, function(on)
         if not on then status.Text = "Auto Trade: off" end
@@ -5189,56 +5252,27 @@ Inv:AddHeader("Auto Trade")
     Inv:AddSwitch("Auto Trade", run)
     status = Inv:AddLabel("Auto Trade: off")
 
-    -- Receiver side: only reacts to server messages that name the player picked in "Trade With"
-    local receiving, openUntil = false, 0
-    local receiveStatus, lastEvent
-    local function namesPartner(value, depth)
-        if not partner then return false end
-        if value == partner or value == partner.Name or value == partner.UserId then return true end
-        if type(value) == "table" and depth < 3 then
-            for _, v in pairs(value) do
-                if namesPartner(v, depth + 1) then return true end
-            end
-        end
-        return false
-    end
-    local function receiveStep()
-        local remote = rEvents:FindFirstChild("tradingEvent")
-        if not remote then receiveStatus.Text = "Auto Receive: trade remote not found" return end
+    local receiveRun = loopSwitch("autoReceive", 1, function()
+        if not receiving then return end
         if not partner or partner.Parent ~= Players then
             receiveStatus.Text = "Auto Receive: pick the sender in Trade With"
-        elseif os.clock() < openUntil then
-            send(remote, true, "acceptTrade")
-            receiveStatus.Text = "Auto Receive: accepting trade from " .. partner.Name
+        elseif tradeStartedFor == partner and autoAccept then
+            if tradeReadyAt > 0 and os.clock() >= tradeReadyAt then
+                send(remote, true, "acceptTrade", partner)
+                receiveStatus.Text = "Auto Receive: confirmation sent for " .. partner.Name
+            else
+                receiveStatus.Text = "Auto Receive: waiting for trade confirmation lock"
+            end
         else
             receiveStatus.Text = "Auto Receive: waiting for " .. partner.Name
         end
-    end
-    local receiveRun = loopSwitch("autoReceive", 3, receiveStep, function(on)
-        receiving, openUntil = on, 0
+    end, function(on)
+        receiving = on
         if not on then receiveStatus.Text = "Auto Receive: off" end
     end)
     Inv:AddSwitch("Auto Receive (other account)", receiveRun)
     receiveStatus = Inv:AddLabel("Auto Receive: off")
     lastEvent = Inv:AddLabel("Last trade message: none")
-
-    local tradeRemote = rEvents:FindFirstChild("tradingEvent")
-    if tradeRemote and tradeRemote:IsA("RemoteEvent") then
-        local connection = tradeRemote.OnClientEvent:Connect(function(...)
-            local args = {...}
-            local shown = {}
-            for i = 1, select("#", ...) do shown[i] = tostring(args[i]) end
-            lastEvent.Text = "Last trade message: " .. table.concat(shown, ", ")
-            if receiving and namesPartner(args, 0) then
-                if os.clock() >= openUntil then
-                    send(tradeRemote, true, "acceptTradeRequest", partner)
-                end
-                openUntil = os.clock() + 25
-                expectTrade(partner)
-            end
-        end)
-        lastEvent.Destroying:Connect(function() connection:Disconnect() end)
-    end
 
     -- history lives only while you stay in this server
     Inv:AddHeader("Trade History (this server)")
@@ -5259,7 +5293,8 @@ Inv:AddHeader("Auto Trade")
     task.spawn(function()
         local folder = LP:WaitForChild("petsFolder")
         local function isPet(item)
-            return item.Parent and item.Parent.Parent == folder
+            return item:IsA("StringValue") and item.Parent and item.Parent:IsA("Folder")
+                and item.Parent.Parent == folder
         end
         local added = folder.DescendantAdded:Connect(function(item)
             local who = os.clock() < logUntil and logWith
@@ -5282,6 +5317,7 @@ Inv:AddHeader("Auto Trade")
         queueRefresh()
         status.Destroying:Connect(function()
             added:Disconnect() removed:Disconnect() listAdded:Disconnect() listRemoved:Disconnect()
+            connection:Disconnect()
         end)
     end)
 end)()
