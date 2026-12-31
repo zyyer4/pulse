@@ -5081,6 +5081,23 @@ end
 
 function mw.travel(id)
     local name = mw.island
+    if mw.noPortal then
+        -- move the character only; never ask the server to change maps
+        local r, spot = hrp(), mw.maps[name]
+        if not (r and spot) or S.shopping or S.pickupBusy then return false end
+        if (r.Position - spot).Magnitude >= 900 then
+            mw.say("teleporting to " .. name .. " without the portal")
+            pcall(function() LP:RequestStreamAroundAsync(spot) end)
+            if S.mwKiller ~= id then return false end
+            r = hrp()
+            if not r then return false end
+            r.CFrame = CFrame.new(spot)
+            r.AssemblyLinearVelocity = Vector3.zero
+            task.wait(1)
+            mw.lastT = nil
+        end
+        return S.mwKiller == id
+    end
     if mw.onMap(name) then return true end
     local remote = rEvents:FindFirstChild("areaTravelRemote")
     local folder = workspace:FindFirstChild("areaCircles")
@@ -5257,6 +5274,7 @@ MW:AddHeader("Million Warrior Killer")
 local warriorStatus = MW:AddLabel("Status: off")
 mw.status = warriorStatus
 warriorSw = MW:AddSwitch("Million Warrior Killer", killerSwitch("Battle Island", warriorStatus, function() return santaSw end))
+MW:AddSwitch("Skip portal (stay registered on your current island)", function(on) mw.noPortal = on end)
 MW:AddSwitch("Don't use script auto punch", function(on) mw.noPunch = on end)
 MW:AddLabel("When on, the script only moves you. Punch yourself or with the game's own auto. Also applies to the Santa killer.")
 
@@ -5439,7 +5457,15 @@ local function goToShop()
     S.shopping = true
     task.wait(1)
 
+    local island = Vector3.new(8000, 24, 6000)
+    local hopped = wasThere and (origin.Position - island).Magnitude > 900
+    if hopped then
+        tp(CFrame.new(island))
+        task.wait(1.5)
+    end
+
     local function comeBack()
+        if hopped then tp(origin) end
         if not wasThere and onIsland() then
             S.shopping = true
             local back, inner = travelCircle("Beach", Vector3.new(8000, 24, 6000))
