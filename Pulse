@@ -5075,8 +5075,11 @@ Inv:AddHeader("Auto Trade")
     local function allPets()
         local out = {}
         local folder = LP:FindFirstChild("petsFolder")
-        for _, rarity in ipairs(folder and folder:GetChildren() or {}) do
-            for _, pet in ipairs(rarity:GetChildren()) do table.insert(out, pet) end
+        for _, item in ipairs(folder and folder:GetDescendants() or {}) do
+            local parent = item.Parent
+            if not item:IsA("Folder") and (parent == folder or (parent and parent:IsA("Folder"))) then
+                table.insert(out, item)
+            end
         end
         return out
     end
@@ -5119,7 +5122,8 @@ Inv:AddHeader("Auto Trade")
         chosen[key] = not chosen[key] or nil
         showChosen()
     end)
-    local function refresh()
+    local debugLabel
+    local function rebuild()
         for _, e in ipairs(entries) do pcall(function() e:Remove() end) end
         entries = {}
         local counts, keys = {}, {}
@@ -5135,7 +5139,16 @@ Inv:AddHeader("Auto Trade")
             table.insert(entries, petDrop:Add(key .. " x" .. counts[key]))
         end
     end
+    local function refresh()
+        local ok, err = pcall(rebuild)
+        local folder = LP:FindFirstChild("petsFolder")
+        debugLabel.Text = ok
+            and ("Pet list v3: petsFolder %s, %d pets read, %d choices"):format(
+                folder and "found" or "MISSING", #allPets(), #entries)
+            or ("Pet list v3 error: " .. tostring(err))
+    end
     Inv:AddButton("Refresh Pet List", refresh)
+    debugLabel = Inv:AddLabel("Pet list v3: not read yet - press Refresh Pet List")
     Inv:AddButton("Clear Selection", function() table.clear(chosen) showChosen() end)
     chosenLabel = Inv:AddLabel("Trading: nothing selected")
     Inv:AddSwitch("Auto Accept (my side)", function(on) autoAccept = on end)
