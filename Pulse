@@ -3235,7 +3235,7 @@ local PACE = {
     rep = 0.1, punch = 0.3, slam = 0.5, stomp = 0.5,
     proteinEgg = 0.25,
     equipPetEvent = 0.55, brawlEvent = 0.3,
-    openCrystalRemote = 0.65, sellPetEvent = 1.1, sellPowerUpEvent = 1.1,
+    openCrystalRemote = 0.65, sellPetEvent = 1.1, sellPowerUpEvent = 0.35,
     rebirthRemote = 0.5, changeSpeedSizeRemote = 0.5, openFortuneWheelRemote = 1,
     areaTravelRemote = 1, cPetShopRemote = 0.25, ultimatesRemote = 0.5, giftRemote = 0.25,
     WinterRequest = 0.5,
@@ -4938,22 +4938,58 @@ Inv:AddHeader("Crystals")
         if aura and aura.Value then set[aura.Value] = true end
         return set
     end
-    local function sellOne()
-        local worn, now = equipped(), os.clock()
-        for _, source in ipairs({{"petsFolder", "sellPetEvent", "sellPet"}, {"powerUpsFolder", "sellPowerUpEvent", "sellPowerUp"}}) do
-            local folder = LP:FindFirstChild(source[1])
-            for _, item in ipairs(folder and folder:GetDescendants() or {}) do
-                if sell[item.Name] and not worn[item] and now - (tried[item] or -10) >= 3 then
-                    tried[item] = now
-                    send(rEvents:FindFirstChild(source[2]), false, source[3], item)
-                    return
+    local sellStatus
+    local nextBulk, sold = 0, 0
+    local pending = setmetatable({}, {__mode = "k"})
+    -- same rule as the game's own bulk delete: skip worn, locked and unsellable items
+    local function queue(folderName, worn)
+        local list, kept, now = {}, 0, os.clock()
+        local folder = LP:FindFirstChild(folderName)
+        for _, item in ipairs(folder and folder:GetDescendants() or {}) do
+            if sell[item.Name] then
+                local locked = item:FindFirstChild("locked")
+                if worn[item] or item:FindFirstChild("unsellable") or (locked and locked:IsA("BoolValue") and locked.Value) then
+                    kept = kept + 1
+                elseif now - (tried[item] or -10) >= 3 then
+                    table.insert(list, item)
                 end
             end
         end
+        return list, kept
     end
-    Inv:AddSwitch("Auto Sell (only the ones you switch on below)", loopSwitch("sellPets", 1.1, sellOne, function(on)
-        if on and not next(sell) then notify("Auto Sell", "Nothing is set to sell yet. Open a crystal folder below.", 6) end
-    end))
+    local function sellStep()
+        for item in pairs(pending) do
+            if item.Parent == nil then sold, pending[item] = sold + 1, nil end
+        end
+        local worn, now = equipped(), os.clock()
+        local pets, keptPets = queue("petsFolder", worn)
+        local auras, keptAuras = queue("powerUpsFolder", worn)
+        local petRemote = rEvents:FindFirstChild("sellPetEvent")
+        if petRemote and #pets > 0 and now >= nextBulk then
+            nextBulk = now + 1.15
+            local batch = {}
+            for i = 1, math.min(#pets, 100) do
+                batch[i] = pets[i]
+                tried[pets[i]], pending[pets[i]] = now, true
+            end
+            send(petRemote, true, "deletePets", batch)
+        end
+        local auraRemote = rEvents:FindFirstChild("sellPowerUpEvent")
+        if auraRemote and auras[1] then
+            tried[auras[1]], pending[auras[1]] = now, true
+            send(auraRemote, true, "sellPowerUp", auras[1])
+        end
+        sellStatus.Text = ("Auto Sell: %d sold, %d waiting, %d kept (equipped or locked)"):format(
+            sold, #pets + #auras, keptPets + keptAuras)
+    end
+    local sellLoop = loopSwitch("sellPets", 0.4, sellStep, function(on)
+        if on then
+            sold, pending = 0, setmetatable({}, {__mode = "k"})
+            if not next(sell) then notify("Auto Sell", "Nothing is set to sell yet. Open a crystal folder below.", 6) end
+        end
+    end)
+    Inv:AddSwitch("Auto Sell (only the ones you switch on below)", sellLoop)
+    sellStatus = Inv:AddLabel("Auto Sell: off")
     for _, crystal in ipairs(order) do
         local folder = Inv:AddFolder("Sell list: " .. crystal)
         for _, pet in ipairs(contents[crystal]) do
