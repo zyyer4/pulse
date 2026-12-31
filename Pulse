@@ -3076,7 +3076,7 @@ local function loopSwitch(key, delay, fn, onChange)
     end
 end
 
-local suffixes = {{1e15, "Qa"}, {1e12, "T"}, {1e9, "B"}, {1e6, "M"}, {1e3, "K"}}
+local suffixes = {{1e33, "Dc"}, {1e30, "No"}, {1e27, "Oc"}, {1e24, "Sp"}, {1e21, "Sx"}, {1e18, "Qi"}, {1e15, "Qa"}, {1e12, "T"}, {1e9, "B"}, {1e6, "M"}, {1e3, "K"}}
 local function fmt(n)
     n = tonumber(n) or 0
     for _, s in ipairs(suffixes) do
@@ -3085,7 +3085,7 @@ local function fmt(n)
     return tostring(math.floor(n))
 end
 local function commas(n)
-    local s = tostring(math.floor(tonumber(n) or 0))
+    local s = string.format("%.0f", math.floor(tonumber(n) or 0))
     local k
     repeat s, k = s:gsub("^(-?%d+)(%d%d%d)", "%1,%2") until k == 0
     return s
@@ -3094,7 +3094,7 @@ local function parseAmount(text)
     local n, suf = tostring(text):match("^%s*([%d%.]+)%s*(%a*)")
     n = tonumber(n)
     if not n then return 0 end
-    local mult = {k = 1e3, m = 1e6, b = 1e9, t = 1e12, qa = 1e15, q = 1e15}
+    local mult = {k = 1e3, m = 1e6, b = 1e9, t = 1e12, qa = 1e15, q = 1e15, qi = 1e18, sx = 1e21, sp = 1e24, oc = 1e27, no = 1e30, dc = 1e33}
     return n * (mult[suf:lower()] or 1)
 end
 
@@ -4782,6 +4782,7 @@ StatsT:AddHeader("Your Session")
 local timeLabel = StatsT:AddLabel("0d 0h 0m 0s")
 local strRate = StatsT:AddLabel("Strength rate: -")
 local durRate = StatsT:AddLabel("Durability rate: -")
+local roomLabel = StatsT:AddLabel("Durability room: -")
 local sessionLabels, initial = {}, {}
 for _, d in ipairs(statDefs) do
     local s = getStat(LP, d[2])
@@ -4794,10 +4795,21 @@ task.spawn(function()
         local e = tick() - startTime
         e = math.floor(e)
         timeLabel.Text = string.format("%dd %dh %dm %ds", math.floor(e / 86400), math.floor((e % 86400) / 3600), math.floor((e % 3600) / 60), e % 60)
+        local str, dur = getStat(LP, "Strength"), getStat(LP, "Durability")
+        if str and dur then
+            local room = str.Value - dur.Value
+            if room > 0 then
+                roomLabel.Text = string.format("Durability room: %s (%s) until it matches Strength", fmt(room), commas(room))
+            elseif room == 0 then
+                roomLabel.Text = "Durability room: none, train Strength"
+            else
+                roomLabel.Text = "Durability room: no cap (Durability is above Strength)"
+            end
+        end
         for _, d in ipairs(statDefs) do
             local s = getStat(LP, d[2])
             if s then
-                sessionLabels[d[1]].Text = string.format("%s: %s | Gained: %s", d[1], fmt(s.Value), fmt(s.Value - initial[d[1]]))
+                sessionLabels[d[1]].Text = string.format("%s: %s (%s)\nGained: %s (%s)", d[1], fmt(s.Value), commas(s.Value), fmt(s.Value - initial[d[1]]), commas(s.Value - initial[d[1]]))
                 local h = hist[d[1]]
                 if h then
                     table.insert(h, {tick(), s.Value})
