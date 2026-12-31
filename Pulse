@@ -3746,26 +3746,44 @@ do
         return lines
     end
 
-    Main:AddSwitch("Durability Leaderboard Scroll Bar", function(on)
+    local sw
+    sw = Main:AddSwitch("Durability Leaderboard Scroll Bar", function(on)
         close()
         if not on then return end
         window = new("ScreenGui", {Name = "PulseDurabilityBoard", ResetOnSpawn = false, DisplayOrder = 135,
             Parent = LP:FindFirstChildOfClass("PlayerGui")})
         local mine = window
         local box = new("Frame", {Position = UDim2.new(1, -340, 0.2, 0), Size = UDim2.fromOffset(320, 360),
-            BackgroundColor3 = C.panel, Active = true, Draggable = true, Parent = window}, {corner(10)})
-        local title = label({Text = "  Top Durability", TextSize = 18, Size = UDim2.new(1, 0, 0, 34), Parent = box})
+            BackgroundColor3 = C.panel, Active = true, Parent = window}, {corner(10)})
+        -- drag by the title only, so dragging the list scrolls it
+        local title = label({Text = "  Top Durability", TextSize = 18, Active = true,
+            Size = UDim2.new(1, -44, 0, 34), Parent = box})
+        local from, origin
+        gui:_draggable(title, function(i)
+            if not box.Parent then return end
+            local d = i.Position - from
+            box.Position = UDim2.new(origin.X.Scale, origin.X.Offset + d.X, origin.Y.Scale, origin.Y.Offset + d.Y)
+        end, function(i) from, origin = i.Position, box.Position end)
+        local x = button({Text = "X", TextSize = 18, BackgroundColor3 = Color3.fromRGB(196, 48, 60),
+            Position = UDim2.new(1, -38, 0, 4), Size = UDim2.fromOffset(32, 28), Parent = box}, {corner(8)})
+        x.Activated:Connect(function() sw:Set(false) end)
         local scroll = new("ScrollingFrame", {Position = UDim2.fromOffset(8, 38), Size = UDim2.new(1, -16, 1, -46),
-            BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 14,
-            CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = box})
-        local text = label({Text = "Walk near the durability board to load it", TextSize = 15, TextWrapped = true,
-            TextYAlignment = Enum.TextYAlignment.Top, AutomaticSize = Enum.AutomaticSize.Y,
-            Size = UDim2.new(1, -18, 0, 30), Parent = scroll})
+            BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 14, Active = true,
+            ScrollingDirection = Enum.ScrollingDirection.Y, CanvasSize = UDim2.new(), Parent = box})
+        local rows = {}
+        local function row(i, str)
+            rows[i] = rows[i] or label({TextSize = 15, Position = UDim2.fromOffset(0, (i - 1) * 20),
+                Size = UDim2.new(1, -18, 0, 20), TextTruncate = Enum.TextTruncate.AtEnd, Parent = scroll})
+            rows[i].Text = str
+        end
+        row(1, "Walk near the durability board to load it")
         task.spawn(function()
             while window == mine and screen.Parent do
                 local lines = read()
                 if #lines > 0 then
-                    text.Text = table.concat(lines, "\n")
+                    for i, str in ipairs(lines) do row(i, str) end
+                    for i = #lines + 1, #rows do rows[i].Text = "" end
+                    scroll.CanvasSize = UDim2.fromOffset(0, #lines * 20)
                     title.Text = "  Top Durability (" .. #lines .. ")"
                 end
                 task.wait(2)
