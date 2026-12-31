@@ -3387,7 +3387,7 @@ local Calc = window:AddTab("Calculator")
 Main:Show()
 
 ;(function()
-    local keepOn = {["Show Pets"] = true, ["Show Other Pets"] = true, ["Teleport to targets while killing"] = true, ["Keep auto movement on at Candy Shop"] = true}
+    local keepOn = {["Show Pets"] = true, ["Show Other Pets"] = true, ["Durability Leaderboard Scroll Bar"] = true, ["Teleport to targets while killing"] = true, ["Keep auto movement on at Candy Shop"] = true}
     local switches = {}
     for _, tab in ipairs({Info, Main, Rebirth, Farm, Kill, MW, Santa, PlayersTab, Inv, Tele, StatsT, Calc}) do
         local add = tab.AddSwitch
@@ -3723,6 +3723,77 @@ Main:AddSwitch("Remove Ad Portals", function(on)
         end)
     end
 end)
+
+do
+    local enabled, original, copy, scroller, seen = false, nil, nil, nil, nil
+
+    local function remove()
+        if copy then copy:Destroy() end
+        if original then original.Enabled = true end
+        original, copy, scroller, seen = nil, nil, nil, nil
+    end
+
+    local function update()
+        local folder = workspace:FindFirstChild("leaderboardFolder")
+        local board = folder and folder:FindFirstChild("durabilityLeaderboard")
+        local source = board and board:FindFirstChild("leaderboardGui", true)
+        local list = source and source:FindFirstChild("playerList")
+        local inner = list and list:FindFirstChild("innerFrame")
+        if not inner then remove() return end
+
+        if source ~= original or not (copy and copy.Parent) then
+            remove()
+            original = source
+            copy = source:Clone()
+            copy.Name = "PulseDurabilityBoard"
+            copy.Adornee = source.Adornee or source.Parent
+            copy.ResetOnSpawn = false
+            copy.Enabled = true
+            for _, name in ipairs({"playerList", "upArrow", "downArrow"}) do
+                local old = copy:FindFirstChild(name)
+                if old then old:Destroy() end
+            end
+            scroller = Instance.new("ScrollingFrame")
+            scroller.AnchorPoint, scroller.Position, scroller.Size = list.AnchorPoint, list.Position, list.Size
+            scroller.BackgroundTransparency, scroller.BorderSizePixel = 1, 0
+            scroller.ScrollBarThickness = 18
+            scroller.ScrollBarImageColor3 = Color3.new(1, 1, 1)
+            scroller.ScrollingDirection = Enum.ScrollingDirection.Y
+            scroller.Parent = copy
+            -- in PlayerGui so it can be dragged and scrolled
+            copy.Parent = LP:FindFirstChildOfClass("PlayerGui")
+            source.Enabled = false
+        end
+
+        local texts = {}
+        for _, d in ipairs(inner:GetDescendants()) do
+            if d:IsA("TextLabel") then table.insert(texts, d.Text) end
+        end
+        local now = table.concat(texts, "|")
+        if now == seen then return end
+        seen = now
+
+        local height = inner.Size.Y.Scale * list.Size.Y.Scale * source.CanvasSize.Y + inner.Size.Y.Offset
+        scroller:ClearAllChildren()
+        local rows = inner:Clone()
+        rows.AnchorPoint, rows.Position = Vector2.zero, UDim2.new()
+        rows.Size = UDim2.new(1, -20, 0, height)
+        rows.Parent = scroller
+        scroller.CanvasSize = UDim2.fromOffset(0, height)
+    end
+
+    Main:AddSwitch("Durability Leaderboard Scroll Bar", function(on)
+        enabled = on
+        if not on then remove() return end
+        task.spawn(function()
+            while enabled and screen.Parent do
+                pcall(update)
+                task.wait(1)
+            end
+        end)
+    end)
+    screen.Destroying:Connect(function() enabled = false remove() end)
+end
 
 Main:AddHeader("Performance")
 Main:AddButton("Anti Lag (lower graphics)", function()
@@ -6979,7 +7050,7 @@ screen.Destroying:Connect(function()
 end)
 
 do
-local passive = {["Show Pets"] = true, ["Show Other Pets"] = true, ["Teleport to targets while killing"] = true,
+local passive = {["Show Pets"] = true, ["Show Other Pets"] = true, ["Durability Leaderboard Scroll Bar"] = true, ["Teleport to targets while killing"] = true,
 	["Keep auto movement on at Candy Shop"] = true}
 local function running()
 	local names = {}
