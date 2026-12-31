@@ -3431,16 +3431,46 @@ do
         end
     end
     S.setPopups = setPopups
+    local wanted = {}
+    for _, name in ipairs(names) do wanted[name] = true end
+    local born = setmetatable({}, {__mode = "k"})
+    local function isPopup(d, pg)
+        if not d:IsA("GuiObject") then return false end
+        local layer = pg:FindFirstChild("statEffectsGui")
+        if layer and d:IsDescendantOf(layer) then return true end
+        if not wanted[d.Name] then return false end
+        -- a whole menu loading in (after respawn) is not a popup
+        local root = d:FindFirstAncestorOfClass("ScreenGui")
+        return root ~= nil and os.clock() - (born[root] or 0) > 3
+    end
+    local function disconnect()
+        for _, key in ipairs({"statConn", "statDmgConn"}) do
+            if S[key] then S[key]:Disconnect() S[key] = nil end
+        end
+    end
     Main:AddSwitch("Hide Stat Frames", function(on)
-        if S.statConn then S.statConn:Disconnect() S.statConn = nil end
+        disconnect()
         S.popupsHidden = on or nil
         setPopups(not on)
         local pg = LP:FindFirstChildOfClass("PlayerGui")
-        if on and pg then
-            S.statConn = pg.ChildAdded:Connect(function(c)
-                if c.Name == "statEffectsGui" then c.Enabled = false end
-            end)
-        end
+        if not (on and pg) then return end
+        -- remove new popups as the game creates them
+        S.statConn = pg.DescendantAdded:Connect(function(d)
+            if d:IsA("ScreenGui") then
+                born[d] = os.clock()
+                if d.Name == "statEffectsGui" then d.Enabled = false end
+            elseif isPopup(d, pg) then
+                d.Visible = false
+                task.defer(function() d:Destroy() end)
+            end
+        end)
+        S.statDmgConn = workspace.DescendantAdded:Connect(function(d)
+            if d.Name == "guiDamagePart" then
+                task.defer(function() d:Destroy() end)
+            elseif d.Name == "damageGui" and d:IsA("BillboardGui") then
+                d.Enabled = false
+            end
+        end)
     end)
 end
 
@@ -5105,7 +5135,7 @@ function mw.stop()
         S.mwKiller = nil
         mw.curRoot = nil
         mw.say("off")
-        unequipTool("Punch")
+        if not mw.noPunch then unequipTool("Punch") end
     end
 end
 
@@ -5127,7 +5157,7 @@ function mw.start(island, statusLabel)
     end)
     task.spawn(function()
         while S.mwKiller == id do
-            pcall(mw.punch, mw.curRoot)
+            if not mw.noPunch then pcall(mw.punch, mw.curRoot) end
             task.wait(0.05)
         end
         mw.curRoot = nil
@@ -5227,6 +5257,8 @@ MW:AddHeader("Million Warrior Killer")
 local warriorStatus = MW:AddLabel("Status: off")
 mw.status = warriorStatus
 warriorSw = MW:AddSwitch("Million Warrior Killer", killerSwitch("Battle Island", warriorStatus, function() return santaSw end))
+MW:AddSwitch("Don't use script auto punch", function(on) mw.noPunch = on end)
+MW:AddLabel("When on, the script only moves you. Punch yourself or with the game's own auto. Also applies to the Santa killer.")
 
 do
     local settingsFolder = MW:AddFolder("Settings (Santa killer uses these too)")
