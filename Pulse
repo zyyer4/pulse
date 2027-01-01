@@ -438,7 +438,7 @@ local GAMES = {
 	{name = "Farming", icon = "💪", color = Color3.fromRGB(20, 34, 74), line = "Tools, eggs, rocks and machines", done = 0},
 	{name = "Killing", icon = "☠", color = Color3.fromRGB(128, 34, 62), line = "Auto kill, lists, brawls and spectate", done = 0},
 	{name = "Warrior Killer", icon = "⚔", color = Color3.fromRGB(186, 46, 52), line = "Million Warriors on repeat", done = 0},
-	{name = "Santa Island", icon = "❄", color = Color3.fromRGB(60, 140, 190), line = "Enemies, presents and the Candy Shop", done = 0},
+	{name = "New Update", icon = "★", color = Color3.fromRGB(60, 140, 190), line = "What's new and the new islands", done = 0},
 	{name = "Players", icon = "☺", color = Color3.fromRGB(70, 130, 90), line = "Stats, devices, spectate and teleport", done = 0},
 	{name = "Inventory", icon = "▣", color = Color3.fromRGB(160, 110, 50), line = "Crystals, selling and auras", done = 0},
 	{name = "Teleport", icon = "➤", color = Color3.fromRGB(140, 60, 170), line = "Jump to any island or gym", done = 0},
@@ -2816,7 +2816,7 @@ local function icon(parent, name, base, z)
 		elseif name == "Players" then
 			s(34, 36, 28, 28, SHADE, 0.5); s(34, 72, 42, 36, SHADE, 0.4)
 			s(64, 42, 34, 34, WHITE, 0.5); s(64, 79, 52, 38, WHITE, 0.4)
-		elseif name == "Santa Island" then
+		elseif name == "New Update" then
 			s(50, 86, 92, 20, rgb(246, 214, 146), 0.5); s(50, 76, 12, 18, rgb(120, 76, 44), 0.2)
 			for i, w in ipairs({24, 40, 56}) do
 				s(50, 20 + i * 15, w, 15, rgb(80, 200, 120), 0.5); s(50, 15 + i * 15, w * 0.6, 6, WHITE, 0.5)
@@ -3223,7 +3223,47 @@ local StarterGui = game:GetService("StarterGui")
 local VirtualUser = game:GetService("VirtualUser")
 local TeleportService = game:GetService("TeleportService")
 local LP = Players.LocalPlayer
-local rEvents = RS:WaitForChild("rEvents")
+-- the game now names its remotes with random ids; Network.Resolve hands out the real names
+local rEvents, remoteName
+do
+    local folder = RS:WaitForChild("rEvents")
+    local ids, names = {}, {}
+    local function learn(name, id) ids[name] = id names[id] = name end
+    local net = RS:WaitForChild("Network", 10)
+    if net then
+        local announce, resolve = net:FindFirstChild("Announce"), net:FindFirstChild("Resolve")
+        if announce then announce.OnClientEvent:Connect(learn) end
+        if resolve then
+            local done = false
+            task.spawn(function()
+                for _ = 1, 5 do
+                    local ok, map = pcall(resolve.InvokeServer, resolve)
+                    if ok and type(map) == "table" then
+                        for name, id in pairs(map) do learn(name, id) end
+                        break
+                    end
+                    task.wait(1)
+                end
+                done = true
+            end)
+            local started = os.clock()
+            while not done and os.clock() - started < 10 do task.wait() end
+            if not next(ids) then warn("[Pulse] could not read the remote names; game features may not work") end
+        end
+    end
+    local api = {}
+    function api:FindFirstChild(name) return folder:FindFirstChild(ids[name] or name) end
+    function api:WaitForChild(name, limit)
+        local started, found = os.clock(), nil
+        repeat
+            found = api:FindFirstChild(name)
+            if not found then task.wait(0.1) end
+        until found or os.clock() - started >= (limit or 5)
+        return found
+    end
+    rEvents = setmetatable(api, {__index = function(_, name) return api:FindFirstChild(name) end})
+    remoteName = function(remote) return names[remote.Name] or remote.Name end
+end
 
 local S = {}
 
@@ -3269,8 +3309,8 @@ end
 local function send(remote, mustSend, ...)
     if not remote then return end
     if mustSend then
-        if not waitSlot(remote.Name) then return end
-    elseif not reserve(remote.Name) then
+        if not waitSlot(remoteName(remote)) then return end
+    elseif not reserve(remoteName(remote)) then
         return
     end
     if remote:IsA("RemoteFunction") then return remote:InvokeServer(...) end
@@ -3383,6 +3423,92 @@ local Inv = window:AddTab("Inventory")
 local Tele = window:AddTab("Teleport")
 local StatsT = window:AddTab("Stats")
 local Calc = window:AddTab("Calculator")
+
+;(function()
+    local News = window:AddTab("New Update")
+    local status
+
+    local busy = false
+
+    local function findCircle(area)
+        local folder = workspace:FindFirstChild("areaCircles")
+        if not folder then return nil end
+        local best, bestDist
+        for _, m in ipairs(folder:GetChildren()) do
+            local n, i = m:FindFirstChild("areaName"), m:FindFirstChild("circleInner")
+            if n and n.Value == area[1] and i and i:IsA("BasePart") then
+                local d = (i.Position - area[2]).Magnitude
+                if not bestDist or d < bestDist then best, bestDist = m, d end
+            end
+        end
+        return best
+    end
+
+    local function travel(area)
+        if not hrp() then status.Text = "Status: your character isn't loaded" return end
+        status.Text = "Status: loading the " .. area[1] .. " portal..."
+        pcall(function() LP:RequestStreamAroundAsync(area[2]) end)
+        tp(CFrame.new(area[2] + Vector3.new(0, 3, 0)))
+        -- far portals only exist once the area around you has loaded
+        local circle, started = nil, os.clock()
+        repeat
+            task.wait(0.25)
+            circle = findCircle(area)
+        until circle or os.clock() - started > 6
+        if not circle then
+            status.Text = "Status: couldn't find the " .. area[1] .. " portal"
+            return
+        end
+        tp(CFrame.new(circle.circleInner.Position + Vector3.new(0, 3, 0)))
+        task.wait(0.8)
+        status.Text = "Status: travelling to " .. area[1]
+        local remote = rEvents:FindFirstChild("areaTravelRemote")
+        local ok, result = pcall(send, remote, true, "travelToArea", circle)
+        status.Text = "Status: " .. ((ok and result == true) and ("arrived at " .. area[1])
+            or "the game refused (you may not have it unlocked)")
+    end
+
+    local function go(area)
+        if busy then return end
+        busy = true
+        local ok, err = pcall(travel, area)
+        busy = false
+        if not ok then status.Text = "Status: error: " .. tostring(err) end
+    end
+
+    News:AddHeader("New islands")
+    status = News:AddLabel("Status: pick a place")
+    for _, area in ipairs({
+        {"Ancient Ruins", Vector3.new(-280, 24, -699)},
+        {"Forgotten Temple", Vector3.new(3132, 14, 3668)},
+        {"Enchanted Sanctuary", Vector3.new(3268, 14, 3532)},
+        {"Lost Civilization", Vector3.new(3132, 14, 3532)},
+        {"Celestial Gardens", Vector3.new(4456, 134, 5144)},
+        {"The Rift Sanctum", Vector3.new(3268, 14, 3668)},
+        {"Warrior's Coliseum", Vector3.new(-283, 14, 442)},
+        {"Glitch Champions Sanctuary", Vector3.new(-114, 12, 424)},
+        {"Beach", Vector3.new(-38, 10, 1832)},
+    }) do
+        News:AddButton("Go to " .. area[1], function() go(area) end)
+    end
+
+    News:AddHeader("New content")
+    News:AddLabel("New islands: Ancient Ruins, Forgotten Temple, Enchanted Sanctuary, Lost Civilization, Celestial Gardens")
+    News:AddLabel("Warrior's Coliseum: Seasonal Brawls and rankings")
+    News:AddLabel("Clans: team up, level your clan, compete weekly")
+    News:AddLabel("Pet Fusion and Enchantments")
+    News:AddLabel("Roulette and Jokers are unlocked")
+
+    News:AddHeader("Game fixes")
+    News:AddLabel("x2 Strength Pass works with every weight, machine, rock and snack")
+    News:AddLabel("Crystal hatches no longer overlap")
+    News:AddLabel("Story Quest locks and Rebirth needs are clearer")
+    News:AddLabel("Avatar scaling fixed")
+    News:AddLabel("Machines teleport with you and survive Rebirth")
+
+    News:AddHeader("Gone from the game")
+    News:AddLabel("Christmas Island and the Candy Shop were removed")
+end)()
 
 Main:Show()
 
@@ -3835,7 +3961,7 @@ end
 Farm:AddHeader("Tools")
 Farm:AddButton("Unlock AutoLift Gamepass", function()
     pcall(function()
-        for _, gp in ipairs(RS.gamepassIds:GetChildren()) do
+        for _, gp in ipairs(RS.Configs.gamepassIds:GetChildren()) do
             if not LP.ownedGamepasses:FindFirstChild(gp.Name) then
                 local v = Instance.new("IntValue")
                 v.Name, v.Value, v.Parent = gp.Name, gp.Value, LP.ownedGamepasses
@@ -5330,6 +5456,10 @@ Inv:AddHeader("Auto Trade")
     Inv:AddSwitch("Auto Accept (my side)", function(on) autoAccept = on end)
 
     local remote = rEvents:WaitForChild("tradingEvent")
+    if not remote then
+        warn("[Pulse] trading remote not found; trading is off")
+        remote = Instance.new("RemoteEvent")
+    end
     local receiving, receiveStatus, lastEvent = false, nil, nil
     local connection = remote.OnClientEvent:Connect(function(action, a2, a3)
         if lastEvent then
@@ -5519,7 +5649,7 @@ local selAura = auraList[1]
 local function buyer(getName)
     return function()
         local item = RS.cPetShopFolder:FindFirstChild(getName())
-        if item then send(RS.cPetShopRemote, false, item) end
+        if item then send(rEvents.cPetShopRemote, false, item) end
     end
 end
 Inv:AddHeader("Auras")
@@ -7457,4 +7587,4 @@ end)()
 end)()
 
 startup()
-print("Pulse loaded - Now Playing fix")
+print("Pulse loaded - New Update tab")
