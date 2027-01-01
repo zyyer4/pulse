@@ -3430,150 +3430,6 @@ local Calc = window:AddTab("Calculator")
 
 ;(function()
     local News = window:AddTab("New Update")
-    local status
-
-    local function go(area)
-        local root, folder = hrp(), workspace:FindFirstChild("areaCircles")
-        if not (root and folder) then status.Text = "Status: portals not found" return end
-        local circle, inner, best
-        for _, m in ipairs(folder:GetChildren()) do
-            local n, i = m:FindFirstChild("areaName"), m:FindFirstChild("circleInner")
-            if n and n.Value == area[1] and i then
-                local d = (i.Position - root.Position).Magnitude
-                if not best or d < best then circle, inner, best = m, i, d end
-            end
-        end
-        local spot = inner and inner.Position or area[2]
-        status.Text = "Status: travelling to " .. area[1]
-        pcall(function() LP:RequestStreamAroundAsync(spot) end)
-        tp(CFrame.new(spot + Vector3.new(0, 3, 0)))
-        task.wait(0.8)
-        if not circle then
-            status.Text = "Status: at the portal, walk into it"
-            return
-        end
-        local ok, result = pcall(send, rEvents.areaTravelRemote, true, "travelToArea", circle)
-        status.Text = "Status: " .. ((ok and result == true) and ("arrived at " .. area[1])
-            or "the game refused (you may not have it unlocked)")
-    end
-
-    News:AddHeader("New islands")
-    status = News:AddLabel("Status: pick a place")
-    for _, area in ipairs({
-        {"Ancient Ruins", Vector3.new(-280, 24, -699)},
-        {"Forgotten Temple", Vector3.new(3132, 14, 3668)},
-        {"Enchanted Sanctuary", Vector3.new(3268, 14, 3532)},
-        {"Lost Civilization", Vector3.new(3132, 14, 3532)},
-        {"Celestial Gardens", Vector3.new(4456, 134, 5144)},
-        {"The Rift Sanctum", Vector3.new(3268, 14, 3668)},
-        {"Warrior's Coliseum", Vector3.new(-283, 14, 442)},
-        {"Glitch Champions Sanctuary", Vector3.new(-114, 12, 424)},
-        {"Beach", Vector3.new(-38, 10, 1832)},
-    }) do
-        News:AddButton("Go to " .. area[1], function() go(area) end)
-    end
-
-    News:AddHeader("New content")
-    News:AddLabel("New islands: Ancient Ruins, Forgotten Temple, Enchanted Sanctuary, Lost Civilization, Celestial Gardens")
-    News:AddLabel("Warrior's Coliseum: Seasonal Brawls and rankings")
-    News:AddLabel("Clans: team up, level your clan, compete weekly")
-    News:AddLabel("Pet Fusion and Enchantments")
-    News:AddLabel("Roulette and Jokers are unlocked")
-
-    -- Use the game's own menu transition event so opening a menu also closes
-    -- conflicting menus and applies the normal menu state.
-    local function openGameMenu(menuName)
-        local pg = LP:FindFirstChildOfClass("PlayerGui")
-        local mainGui = pg and pg:FindFirstChild("MainGui")
-        if not mainGui then
-            notify("GUI opener", "MainGui isn't loaded yet", 5)
-            return
-        end
-
-        local menu = mainGui:FindFirstChild(menuName, true)
-        if not menu or not menu:IsA("GuiObject") then
-            notify("GUI opener", menuName .. " isn't available in this game version", 5)
-            return
-        end
-
-        local gameGui = mainGui:FindFirstChild("gameGui", true)
-        local effects = gameGui and gameGui:FindFirstChild("guiEffectsEvent")
-        if effects and effects:IsA("BindableEvent") then
-            effects:Fire("resetMenus", menu)
-            notify("GUI opener", menuName .. " opened")
-        else
-            notify("GUI opener", "Game menu controller isn't ready", 5)
-        end
-    end
-
-    News:AddHeader("Open game GUIs")
-    News:AddButton("Open Pet Enchantment", function()
-        openGameMenu("enchantMenu")
-    end)
-    News:AddButton("Open Pet Fusion", function()
-        openGameMenu("fusionMenu")
-    end)
-    News:AddButton("Open Rebirth Mastery", function()
-        openGameMenu("masteryMenu")
-    end)
-    News:AddButton("Open Clan Menu", function()
-        openGameMenu("clanMenu")
-    end)
-    News:AddButton("Open Rift Sanctum", function()
-        openGameMenu("riftMenu")
-    end)
-    News:AddButton("Open Merchant", function()
-        openGameMenu("merchantMenu")
-    end)
-    News:AddButton("Open Season Menu", function()
-        openGameMenu("seasonMenu")
-    end)
-    News:AddButton("Open Glitch Season", function()
-        openGameMenu("glitchMenu")
-    end)
-    News:AddButton("Open Roulette", function()
-        openGameMenu("rouletteMenu")
-    end)
-    News:AddButton("Open Jokers", function()
-        openGameMenu("jokerMenu")
-    end)
-    News:AddButton("Open Inventory", function()
-        openGameMenu("itemsMenu")
-    end)
-    News:AddButton("Open Updates", function()
-        openGameMenu("updatesMenu")
-    end)
-    News:AddButton("Open Packs", function()
-        openGameMenu("packsMenu")
-    end)
-    News:AddButton("Open Free Gifts", function()
-        openGameMenu("freeGiftsMenu")
-    end)
-    News:AddButton("Open Progression Road", function()
-        openGameMenu("roadMenu")
-    end)
-    News:AddButton("Open Quests", function()
-        openGameMenu("questsMenu")
-    end)
-    News:AddButton("Open Character Shop", function()
-        openGameMenu("charactersMenu")
-    end)
-    News:AddButton("Open Attack Shop", function()
-        openGameMenu("attacksMenu")
-    end)
-    News:AddButton("Open Rebirth Menu", function()
-        openGameMenu("rebirthMenu")
-    end)
-    News:AddButton("Open Shop", function()
-        openGameMenu("shopMenu")
-    end)
-    News:AddButton("Open Settings", function()
-        openGameMenu("settingsMenu")
-    end)
-    News:AddButton("Open Moves", function()
-        openGameMenu("movesMenu")
-    end)
-
     News:AddHeader("Auto claim rewards")
 
     local giftStatus = News:AddLabel("Auto Claim Free Gifts: off")
@@ -3873,6 +3729,150 @@ local Calc = window:AddTab("Calculator")
         clanMilestoneStatus.Text = on and "Auto Claim Clan Milestones: checking clan" or "Auto Claim Clan Milestones: off"
         if not on then clanPending = {} end
     end))
+
+    local status
+
+    local function go(area)
+        local root, folder = hrp(), workspace:FindFirstChild("areaCircles")
+        if not (root and folder) then status.Text = "Status: portals not found" return end
+        local circle, inner, best
+        for _, m in ipairs(folder:GetChildren()) do
+            local n, i = m:FindFirstChild("areaName"), m:FindFirstChild("circleInner")
+            if n and n.Value == area[1] and i then
+                local d = (i.Position - root.Position).Magnitude
+                if not best or d < best then circle, inner, best = m, i, d end
+            end
+        end
+        local spot = inner and inner.Position or area[2]
+        status.Text = "Status: travelling to " .. area[1]
+        pcall(function() LP:RequestStreamAroundAsync(spot) end)
+        tp(CFrame.new(spot + Vector3.new(0, 3, 0)))
+        task.wait(0.8)
+        if not circle then
+            status.Text = "Status: at the portal, walk into it"
+            return
+        end
+        local ok, result = pcall(send, rEvents.areaTravelRemote, true, "travelToArea", circle)
+        status.Text = "Status: " .. ((ok and result == true) and ("arrived at " .. area[1])
+            or "the game refused (you may not have it unlocked)")
+    end
+
+    News:AddHeader("New islands")
+    status = News:AddLabel("Status: pick a place")
+    for _, area in ipairs({
+        {"Ancient Ruins", Vector3.new(-280, 24, -699)},
+        {"Forgotten Temple", Vector3.new(3132, 14, 3668)},
+        {"Enchanted Sanctuary", Vector3.new(3268, 14, 3532)},
+        {"Lost Civilization", Vector3.new(3132, 14, 3532)},
+        {"Celestial Gardens", Vector3.new(4456, 134, 5144)},
+        {"The Rift Sanctum", Vector3.new(3268, 14, 3668)},
+        {"Warrior's Coliseum", Vector3.new(-283, 14, 442)},
+        {"Glitch Champions Sanctuary", Vector3.new(-114, 12, 424)},
+        {"Beach", Vector3.new(-38, 10, 1832)},
+    }) do
+        News:AddButton("Go to " .. area[1], function() go(area) end)
+    end
+
+    News:AddHeader("New content")
+    News:AddLabel("New islands: Ancient Ruins, Forgotten Temple, Enchanted Sanctuary, Lost Civilization, Celestial Gardens")
+    News:AddLabel("Warrior's Coliseum: Seasonal Brawls and rankings")
+    News:AddLabel("Clans: team up, level your clan, compete weekly")
+    News:AddLabel("Pet Fusion and Enchantments")
+    News:AddLabel("Roulette and Jokers are unlocked")
+
+    -- Use the game's own menu transition event so opening a menu also closes
+    -- conflicting menus and applies the normal menu state.
+    local function openGameMenu(menuName)
+        local pg = LP:FindFirstChildOfClass("PlayerGui")
+        local mainGui = pg and pg:FindFirstChild("MainGui")
+        if not mainGui then
+            notify("GUI opener", "MainGui isn't loaded yet", 5)
+            return
+        end
+
+        local menu = mainGui:FindFirstChild(menuName, true)
+        if not menu or not menu:IsA("GuiObject") then
+            notify("GUI opener", menuName .. " isn't available in this game version", 5)
+            return
+        end
+
+        local gameGui = mainGui:FindFirstChild("gameGui", true)
+        local effects = gameGui and gameGui:FindFirstChild("guiEffectsEvent")
+        if effects and effects:IsA("BindableEvent") then
+            effects:Fire("resetMenus", menu)
+            notify("GUI opener", menuName .. " opened")
+        else
+            notify("GUI opener", "Game menu controller isn't ready", 5)
+        end
+    end
+
+    News:AddHeader("Open game GUIs")
+    News:AddButton("Open Pet Enchantment", function()
+        openGameMenu("enchantMenu")
+    end)
+    News:AddButton("Open Pet Fusion", function()
+        openGameMenu("fusionMenu")
+    end)
+    News:AddButton("Open Rebirth Mastery", function()
+        openGameMenu("masteryMenu")
+    end)
+    News:AddButton("Open Clan Menu", function()
+        openGameMenu("clanMenu")
+    end)
+    News:AddButton("Open Rift Sanctum", function()
+        openGameMenu("riftMenu")
+    end)
+    News:AddButton("Open Merchant", function()
+        openGameMenu("merchantMenu")
+    end)
+    News:AddButton("Open Season Menu", function()
+        openGameMenu("seasonMenu")
+    end)
+    News:AddButton("Open Glitch Season", function()
+        openGameMenu("glitchMenu")
+    end)
+    News:AddButton("Open Roulette", function()
+        openGameMenu("rouletteMenu")
+    end)
+    News:AddButton("Open Jokers", function()
+        openGameMenu("jokerMenu")
+    end)
+    News:AddButton("Open Inventory", function()
+        openGameMenu("itemsMenu")
+    end)
+    News:AddButton("Open Updates", function()
+        openGameMenu("updatesMenu")
+    end)
+    News:AddButton("Open Packs", function()
+        openGameMenu("packsMenu")
+    end)
+    News:AddButton("Open Free Gifts", function()
+        openGameMenu("freeGiftsMenu")
+    end)
+    News:AddButton("Open Progression Road", function()
+        openGameMenu("roadMenu")
+    end)
+    News:AddButton("Open Quests", function()
+        openGameMenu("questsMenu")
+    end)
+    News:AddButton("Open Character Shop", function()
+        openGameMenu("charactersMenu")
+    end)
+    News:AddButton("Open Attack Shop", function()
+        openGameMenu("attacksMenu")
+    end)
+    News:AddButton("Open Rebirth Menu", function()
+        openGameMenu("rebirthMenu")
+    end)
+    News:AddButton("Open Shop", function()
+        openGameMenu("shopMenu")
+    end)
+    News:AddButton("Open Settings", function()
+        openGameMenu("settingsMenu")
+    end)
+    News:AddButton("Open Moves", function()
+        openGameMenu("movesMenu")
+    end)
 
     News:AddHeader("Game fixes")
     News:AddLabel("x2 Strength Pass works with every weight, machine, rock and snack")
@@ -7974,4 +7974,4 @@ end)()
 end)()
 
 startup()
-print("Pulse loaded - New Update tab")
+print("Pulse loaded - auto claim at top of New Update")
