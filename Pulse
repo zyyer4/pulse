@@ -3279,7 +3279,8 @@ local PACE = {
     rep = 0.1, punch = 0.3, slam = 0.5, stomp = 0.5,
     proteinEgg = 0.25,
     equipPetEvent = 0.55, brawlEvent = 0.3,
-    openCrystalRemote = 0.65, sellPetEvent = 1.1, sellPowerUpEvent = 0.35, petEvolveEvent = 1.1, evolvePowerUpEvent = 1.1,
+    openCrystalRemote = 0.65, freeGiftClaimRemote = 0.8, clanRemote = 1.0,
+    sellPetEvent = 1.1, sellPowerUpEvent = 0.35, petEvolveEvent = 1.1, evolvePowerUpEvent = 1.1,
     tradingEvent = 0.5,
     rebirthRemote = 0.5, changeSpeedSizeRemote = 0.5, openFortuneWheelRemote = 1,
     areaTravelRemote = 1, cPetShopRemote = 0.25, ultimatesRemote = 0.5, giftRemote = 0.25,
@@ -3569,6 +3570,306 @@ local Calc = window:AddTab("Calculator")
     News:AddButton("Open Moves", function()
         openGameMenu("movesMenu")
     end)
+
+    News:AddHeader("Auto claim rewards")
+
+    local giftStatus = News:AddLabel("Auto Claim Free Gifts: off")
+    local clanQuestStatus = News:AddLabel("Auto Claim Clan Quests: off")
+    local clanGoalStatus = News:AddLabel("Auto Claim Clan Weekly Goals: off")
+    local clanMilestoneStatus = News:AddLabel("Auto Claim Clan Milestones: off")
+
+    local function numberValue(parent, childName)
+        local child = parent and parent:FindFirstChild(childName)
+        return child and tonumber(child.Value) or 0
+    end
+
+    -- The game's own FreeGifts UI calls freeGiftClaimRemote(action, id).
+    -- Eligibility mirrors its DailyRewardsConfig and readState rules.
+    local freeGiftConfig
+    local giftPending = {}
+    local giftRetryAt = 0
+    local function autoClaimGiftStep()
+        if os.clock() < giftRetryAt then return end
+
+        local daily = LP:FindFirstChild("dailyRewardsFolder")
+        local claimed = LP:FindFirstChild("freeGiftsClaimedFolder")
+        local loaded = LP:FindFirstChild("dataLoaded")
+        local serverTimeFolder = RS:FindFirstChild("Configs")
+        serverTimeFolder = serverTimeFolder and serverTimeFolder:FindFirstChild("Values")
+        serverTimeFolder = serverTimeFolder and serverTimeFolder:FindFirstChild("IntValues")
+        local serverTime = serverTimeFolder and serverTimeFolder:FindFirstChild("serverTime")
+        if not (daily and claimed and loaded and loaded.Value and serverTime and serverTime.Value > 0) then
+            giftStatus.Text = "Auto Claim Free Gifts: waiting for player data"
+            return
+        end
+
+        if not freeGiftConfig then
+            local modules = RS:FindFirstChild("Modules")
+            local module = modules and modules:FindFirstChild("DailyRewardsConfig")
+            if not module then giftStatus.Text = "Auto Claim Free Gifts: config not found" return end
+            local ok, config = pcall(require, module)
+            if not ok or type(config) ~= "table" then
+                giftStatus.Text = "Auto Claim Free Gifts: couldn't load config"
+                return
+            end
+            freeGiftConfig = config
+        end
+
+        local cfg = freeGiftConfig
+        local now = serverTime.Value
+        local today = cfg.dayOf(now)
+        local week = cfg.weekOf(now)
+        local streak = numberValue(daily, "streak")
+        local lastLoginDay = numberValue(daily, "lastLoginDay")
+        if streak > 0 and (lastLoginDay <= 0 or today - lastLoginDay >= 2 + (cfg.STREAK_GRACE or 0)) then
+            streak = 0
+        end
+        local canLogin = lastLoginDay < today
+
+        local playDay = numberValue(daily, "playDay")
+        local playReset = playDay ~= 0 and playDay < today
+        local playSeconds = playReset and 0 or numberValue(LP, "freeGiftsTimer")
+        local claimedForToday = claimed
+        if playReset then claimedForToday = nil end
+
+        local weekNumber = numberValue(daily, "weekNumber")
+        local weekReset = weekNumber < week
+        local weekSeconds = weekReset and 0 or numberValue(daily, "weekSeconds")
+        local weekClaimed = daily:FindFirstChild("weekClaimed")
+        if weekReset then weekClaimed = nil end
+        local milestones = daily:FindFirstChild("milestones")
+
+        local ready
+        for _, item in ipairs(cfg.Playtime or {}) do
+            local wasClaimed = claimedForToday and claimedForToday:FindFirstChild(tostring(item.id))
+            local key = "claimPlaytime:" .. tostring(item.id)
+            if not wasClaimed and item.seconds <= playSeconds and (giftPending[key] or 0) <= os.clock() then
+                ready = {action = "claimPlaytime", id = item.id, key = key}
+                break
+            end
+        end
+
+        if not ready then
+            for _, item in ipairs(cfg.Login or {}) do
+                local cycleDay = 0
+                if streak > 0 then
+                    if canLogin then
+                        local remainder = streak % (cfg.CYCLE_LENGTH or 8)
+                        cycleDay = remainder
+                    else
+                        cycleDay = (streak - 1) % (cfg.CYCLE_LENGTH or 8) + 1
+                    end
+                end
+                local key = "claimLogin:login"
+                if item.day == cycleDay + 1 and canLogin and (giftPending[key] or 0) <= os.clock() then
+                    ready = {action = "claimLogin", id = nil, key = key}
+                    break
+                end
+            end
+        end
+
+        if not ready then
+            for _, item in ipairs(cfg.Milestones or {}) do
+                local wasClaimed = milestones and milestones:FindFirstChild(tostring(item.id))
+                local key = "claimMilestone:" .. tostring(item.id)
+                if item.days <= streak and not (wasClaimed and streak > 0)
+                    and (giftPending[key] or 0) <= os.clock() then
+                    ready = {action = "claimMilestone", id = item.id, key = key}
+                    break
+                end
+            end
+        end
+
+        if not ready then
+            for _, item in ipairs(cfg.Weekly or {}) do
+                local wasClaimed = weekClaimed and weekClaimed:FindFirstChild(tostring(item.id))
+                local key = "claimWeekly:" .. tostring(item.id)
+                if not wasClaimed and item.seconds <= weekSeconds and (giftPending[key] or 0) <= os.clock() then
+                    ready = {action = "claimWeekly", id = item.id, key = key}
+                    break
+                end
+            end
+        end
+
+        if not ready then
+            giftStatus.Text = "Auto Claim Free Gifts: no unlocked gifts right now"
+            return
+        end
+
+        local remote = rEvents:WaitForChild("freeGiftClaimRemote", 5)
+        if not remote then
+            giftStatus.Text = "Auto Claim Free Gifts: claim remote unavailable"
+            return
+        end
+        local ok, result, message = pcall(function()
+            return send(remote, true, ready.action, ready.id)
+        end)
+        giftPending[ready.key] = os.clock() + (ok and result == true and 8 or 6)
+        if ok and result == true then
+            giftStatus.Text = "Auto Claim Free Gifts: claimed " .. ready.action:gsub("claim", "")
+        else
+            giftRetryAt = os.clock() + 3
+            giftStatus.Text = "Auto Claim Free Gifts: " .. tostring(message or "claim not accepted")
+        end
+    end
+
+    News:AddSwitch("Auto Claim Free Gifts", loopSwitch("autoFreeGifts", 2.0, autoClaimGiftStep, function(on)
+        giftStatus.Text = on and "Auto Claim Free Gifts: checking unlocked rewards" or "Auto Claim Free Gifts: off"
+        if not on then giftPending, giftRetryAt = {}, 0 end
+    end))
+
+    local clanConfig
+    local clanRemote = nil
+    local clanBusy = false
+    local clanNextAt = 0
+    local clanPending = {}
+
+    local function loadClanData()
+        if not clanConfig then
+            local shared = RS:FindFirstChild("Shared")
+            local configurations = shared and shared:FindFirstChild("Configurations")
+            local configModule = configurations and configurations:FindFirstChild("ClanConfig")
+            if not configModule then return nil, "clan config not found" end
+            local ok, config = pcall(require, configModule)
+            if not ok or type(config) ~= "table" then return nil, "couldn't load clan config" end
+            clanConfig = config
+        end
+        if not clanRemote then clanRemote = rEvents:WaitForChild("clanRemote", 5) end
+        if not clanRemote then return nil, "clan remote unavailable" end
+        local ok, _, message, data = pcall(function()
+            return send(clanRemote, true, "state")
+        end)
+        -- ClanMenu keeps the state payload whenever the remote call succeeds,
+        -- even if the first return value is false (for example, no clan yet).
+        if not ok or type(data) ~= "table" then
+            return nil, tostring(message or "clan state unavailable")
+        end
+        return data
+    end
+
+    local function clanClaimStep(kind)
+        if clanBusy or os.clock() < clanNextAt then return end
+        clanBusy = true
+        local outerOk, err = pcall(function()
+            local data, why = loadClanData()
+            if not data then
+                local status = kind == "quests" and clanQuestStatus
+                    or kind == "goals" and clanGoalStatus or clanMilestoneStatus
+                status.Text = "Auto Claim Clan: " .. tostring(why)
+                return
+            end
+
+            local me, clan = data.me, data.clan
+            if not (me and clan) then
+                local status = kind == "quests" and clanQuestStatus
+                    or kind == "goals" and clanGoalStatus or clanMilestoneStatus
+                status.Text = "Auto Claim Clan: join a clan first"
+                return
+            end
+
+            local memberScore, weekScore = 0, 0
+            for _, member in ipairs(clan.list or {}) do
+                if tonumber(member.id) == LP.UserId then
+                    memberScore = tonumber(member.score) or 0
+                    weekScore = tonumber(member.weekScore) or 0
+                    break
+                end
+            end
+
+            local action, arg1, arg2, labelText
+            if kind == "quests" then
+                if weekScore >= (clanConfig.QuestScore or math.huge) then
+                    for _, quest in ipairs(clanConfig.Quests or {}) do
+                        local progress = tonumber((clan.quests or {})[quest.id]) or 0
+                        for index, stage in ipairs(quest.stages or {}) do
+                            local claimKey = quest.id .. "_" .. tostring(index)
+                            if stage.goal <= progress and not ((me.quests or {})[claimKey]) then
+                                action, arg1, arg2 = "quest", quest.id, index
+                                labelText = quest.title .. " stage " .. tostring(index)
+                                break
+                            end
+                        end
+                        if action then break end
+                    end
+                end
+            elseif kind == "goals" then
+                for _, goal in ipairs(clanConfig.WeekGoals or {}) do
+                    if (tonumber(me.score) or 0) >= goal.score and not ((me.goals or {})[tostring(goal.score)]) then
+                        action, arg1 = "goal", goal.score
+                        labelText = tostring(goal.score) .. " score goal"
+                        break
+                    end
+                end
+            elseif kind == "milestones" then
+                if memberScore >= (clanConfig.MilestoneScore or math.huge) then
+                    for _, milestone in ipairs(clanConfig.Milestones or {}) do
+                        if (tonumber(clan.level) or 0) >= milestone.level
+                            and not ((me.levels or {})[tostring(milestone.level)]) then
+                            action, arg1 = "level", milestone.level
+                            labelText = "clan level " .. tostring(milestone.level)
+                            break
+                        end
+                    end
+                end
+            end
+
+            if not action then
+                local status = kind == "quests" and clanQuestStatus
+                    or kind == "goals" and clanGoalStatus or clanMilestoneStatus
+                status.Text = kind == "quests" and "Auto Claim Clan Quests: no eligible stage"
+                    or kind == "goals" and "Auto Claim Clan Weekly Goals: none ready"
+                    or "Auto Claim Clan Milestones: none ready"
+                clanNextAt = os.clock() + 2.5
+                return
+            end
+
+            local pendingKey = kind .. ":" .. action .. ":" .. tostring(arg1) .. ":" .. tostring(arg2)
+            if (clanPending[pendingKey] or 0) > os.clock() then return end
+
+            local remote = clanRemote
+            local ok, success, message = pcall(function()
+                if arg2 ~= nil then
+                    return send(remote, true, action, arg1, arg2)
+                end
+                return send(remote, true, action, arg1)
+            end)
+            clanPending[pendingKey] = os.clock() + (ok and success == true and 10 or 6)
+            clanNextAt = os.clock() + 1.2
+
+            local status = kind == "quests" and clanQuestStatus
+                or kind == "goals" and clanGoalStatus or clanMilestoneStatus
+            local title = kind == "quests" and "Auto Claim Clan Quests"
+                or kind == "goals" and "Auto Claim Clan Weekly Goals" or "Auto Claim Clan Milestones"
+            status.Text = ok and success == true and (title .. ": claimed " .. tostring(labelText))
+                or (title .. ": " .. tostring(message or "claim not accepted"))
+        end)
+        clanBusy = false
+        if not outerOk then
+            local status = kind == "quests" and clanQuestStatus
+                or kind == "goals" and clanGoalStatus or clanMilestoneStatus
+            status.Text = "Auto Claim Clan: " .. tostring(err)
+            clanNextAt = os.clock() + 4
+        end
+    end
+
+    News:AddSwitch("Auto Claim Clan Quests", loopSwitch("autoClanQuests", 2.0, function()
+        clanClaimStep("quests")
+    end, function(on)
+        clanQuestStatus.Text = on and "Auto Claim Clan Quests: checking clan" or "Auto Claim Clan Quests: off"
+        if not on then clanPending = {} end
+    end))
+    News:AddSwitch("Auto Claim Clan Weekly Goals", loopSwitch("autoClanGoals", 2.4, function()
+        clanClaimStep("goals")
+    end, function(on)
+        clanGoalStatus.Text = on and "Auto Claim Clan Weekly Goals: checking clan" or "Auto Claim Clan Weekly Goals: off"
+        if not on then clanPending = {} end
+    end))
+    News:AddSwitch("Auto Claim Clan Milestones", loopSwitch("autoClanMilestones", 2.8, function()
+        clanClaimStep("milestones")
+    end, function(on)
+        clanMilestoneStatus.Text = on and "Auto Claim Clan Milestones: checking clan" or "Auto Claim Clan Milestones: off"
+        if not on then clanPending = {} end
+    end))
 
     News:AddHeader("Game fixes")
     News:AddLabel("x2 Strength Pass works with every weight, machine, rock and snack")
@@ -5264,26 +5565,32 @@ end)()
 
 Inv:AddHeader("Crystals")
 ;(function()
-    local order = {"Sky Eclipse Crystal", "Battle Legends Crystal", "Dark Nebula Crystal", "Galaxy Oracle Crystal",
-        "Legends Gym Crystal", "Muscle King Crystal"}
-    local contents = {
-        ["Sky Eclipse Crystal"] = {"Screaming Bones", "Boy Wonder", "Chops", "Masked Marksman"},
-        ["Battle Legends Crystal"] = {"Alien Girl", "Green-Fly", "Ice Ice", "Slitherman", "Hank", "Gold Warrior"},
-        ["Dark Nebula Crystal"] = {"Smiley", "Mr. Serious", "Mask Of Gold", "A. Anatomy", "Sir Flame", "Sky Hawk"},
-        ["Galaxy Oracle Crystal"] = {"Ultra Inferno Aura", "Azure Tundra Aura", "Eternal Strike Leviathan",
-            "Lightning Strike Phantom", "Darkstar Hunter", "Muscle King Aura"},
-        -- These two selectable names are included as requested. Their hatch pools are
-        -- not exposed by the supplied game files, so the script does not guess contents.
-        ["Legends Gym Crystal"] = {},
-        ["Muscle King Crystal"] = {},
+    -- Exact names from ReplicatedStorage.Crystals in the supplied game build.
+    local order = {
+        "Blue Crystal", "Green Crystal", "Frost Crystal", "Mythical Crystal",
+        "Inferno Crystal", "Legends Crystal", "Muscle Elite Crystal", "Arcane Crystal",
+        "Sky Eclipse Crystal", "Battle Legends Crystal", "Dark Nebula Crystal", "Galaxy Oracle Crystal",
     }
-    local selected = order[1]
+    local contents = {
+        ["Blue Crystal"] = {"Blue Birdie", "Orange Hedgehog", "Basic Aura", "Red Kitty", "Dark Vampy", "Blue Bunny"},
+        ["Green Crystal"] = {"Silver Dog", "Advanced Aura", "Dark Golem", "Green Butterfly", "Crimson Falcon", "Basic Aura"},
+        ["Frost Crystal"] = {"Advanced Aura", "Yellow Butterfly", "Purple Dragon", "Blue Pheonix", "Rare Aura", "Orange Pegasus"},
+        ["Mythical Crystal"] = {"Rare Aura", "Epic Aura", "Purple Falcon", "Red Dragon", "Blue Firecaster", "Golden Pheonix"},
+        ["Inferno Crystal"] = {"Epic Aura", "Unique Aura", "Red Firecaster", "Infernal Dragon", "White Pegasus", "Golden Pheonix"},
+        ["Legends Crystal"] = {"Epic Aura", "Unique Aura", "Ultra Birdie", "Magic Butterfly", "Green Firecaster", "White Pheonix"},
+        ["Muscle Elite Crystal"] = {"Frostwave Legends Penguin", "Phantom Genesis Dragon", "Dark Legends Manticore", "Ultimate Supernova Pegasus", "Aether Spirit Bunny", "Cybernetic Showdown Dragon"},
+        ["Arcane Crystal"] = {"Eclipse Dragon", "Solar Lion", "Jade Scarab", "Dusk Jackal", "Rune Golem", "Arcane Eclipse Aura"},
+        ["Sky Eclipse Crystal"] = {"Chops", "Boy Wonder", "Masked Marksman", "Cool Guy Larry", "Screaming Bones"},
+        ["Battle Legends Crystal"] = {"Alien Girl", "Green-Fly", "Ice Ice", "Slitherman", "Hank", "Gold Warrior"},
+        ["Dark Nebula Crystal"] = {"Mask Of Gold", "Mr. Serious", "Smiley", "A. Gnatomy", "Sir Flame", "Sky Hawk"},
+        ["Galaxy Oracle Crystal"] = {"Eternal Strike Leviathan", "Lightning Strike Phantom", "Darkstar Hunter", "Muscle King Aura", "Azure Tundra Aura", "Ultra Inferno Aura"},
+    }
+    local selected = "Sky Eclipse Crystal"
     local openAmount = 1
     local sell, tried = {}, setmetatable({}, {__mode = "k"})
 
     local drop = Inv:AddDropdown("Crystal", function(t) if contents[t] then selected = t end end)
     for _, name in ipairs(order) do drop:Add(name) end
-    Inv:AddLabel("Legends Gym Crystal and Muscle King Crystal are selectable, but aren't present in the supplied game build; auto-open may be rejected until the game adds them.")
 
     local amountDrop = Inv:AddDropdown("Auto Crystal Amount", function(t)
         openAmount = tonumber(t:match("%d+")) or 1
@@ -5291,8 +5598,8 @@ Inv:AddHeader("Crystals")
     amountDrop:Add("+1")
     amountDrop:Add("+3")
 
-    Inv:AddLabel("Opens the selected crystal. Stand next to it.")
-    Inv:AddSwitch("Auto Open Crystal", loopSwitch("openCrystal", 0.65, function()
+    Inv:AddLabel("Uses the exact crystal names supported by the current game build. Stand next to the selected crystal.")
+    Inv:AddSwitch("Auto Open Crystal", loopSwitch("openCrystal", 0.8, function()
         if openAmount == 3 then
             send(rEvents.openCrystalRemote, false, "hatchMulti", selected, 3)
         else
