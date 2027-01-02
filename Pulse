@@ -5753,8 +5753,8 @@ Inv:AddHeader("Full Hank Glitch + Fusion")
         "Get Hanks from Battle Legends Crystal",
         "Temporarily auto-sell other crystal pets",
         "Equip Hank set",
-        "Teleport to Muscle King",
-        "Auto-punch for selected duration",
+        "Regular teleport to Muscle King (no area prompt)",
+        "Teleport beside selected rock and auto-punch it",
         "Unequip Punch and travel to Rift Collector",
         "Fuse glitched Hanks using 3 Fusion Cores",
         "Restore previous pet loadout and repeat",
@@ -6199,24 +6199,34 @@ Inv:AddHeader("Full Hank Glitch + Fusion")
     end
 
     local function punchForSelectedDuration(id)
-        updateMonitor(4, "Teleporting to Muscle King.")
-        say("entering Muscle King")
-        pcall(enterKing)
+        updateMonitor(4, "Regular teleport to Muscle King Gym (no area prompt).")
+        say("regular teleport to Muscle King Gym")
+        -- Use the script's direct character teleport only. Do not call enterKing(),
+        -- because that fires the area travel prompt and can grant Muscle King status.
+        tp(kingPos)
         task.wait(0.6)
         if not alive(id) then return false end
 
         local root = hrp()
         if not root or (root.Position - kingPos.Position).Magnitude > 400 then
-            error("could not reach Muscle King Gym")
+            error("could not reach Muscle King Gym with regular teleport")
         end
 
-        updateMonitor(5, "Auto-punching at Muscle King. Glitch timer is running.")
+        local rock = targetRock()
+        if not rock or not rock.Parent then
+            error("no affordable rock was found; select/refresh a rock you can break first")
+        end
+        updateMonitor(5, "Teleporting beside the selected rock and auto-punching it.")
+        -- Move beside the actual rock; hitRock() performs the rock touch and punch
+        -- actions, rather than merely activating the Punch tool in empty space.
+        tp(CFrame.new(rock.Position + Vector3.new(0, 0, 4)))
+        task.wait(0.25)
+
         activePunchDuration = glitchSeconds
         local finishAt = os.clock() + activePunchDuration
         local lastShown = -1
         setPunchTimer(activePunchDuration)
-        local tool = equipTool("Punch")
-        if not tool then
+        if not equipTool("Punch") then
             error("Punch tool was not found in Character or Backpack")
         end
 
@@ -6224,16 +6234,15 @@ Inv:AddHeader("Full Hank Glitch + Fusion")
             local remaining = math.max(0, math.ceil(finishAt - os.clock()))
             setPunchTimer(remaining)
             if remaining ~= lastShown then
-                say(("auto punching at Muscle King; glitch window %d:%02d remaining"):format(
+                say(("auto punching the rock; glitch window %d:%02d remaining"):format(
                     remaining // 60, remaining % 60))
                 lastShown = remaining
             end
 
-            tool = equipTool("Punch")
-            if not tool then
-                error("Punch tool disappeared during the selected glitch window")
+            if not rock.Parent then
+                error("selected rock disappeared during the punch window")
             end
-            pcall(function() tool:Activate() end)
+            hitRock()
             task.wait(0.12)
         end
 
