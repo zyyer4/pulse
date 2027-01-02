@@ -2817,14 +2817,11 @@ local function icon(parent, name, base, z)
 			s(34, 36, 28, 28, SHADE, 0.5); s(34, 72, 42, 36, SHADE, 0.4)
 			s(64, 42, 34, 34, WHITE, 0.5); s(64, 79, 52, 38, WHITE, 0.4)
 		elseif name == "New Update" then
-			local SKIN, ARM, HAT, DARK = rgb(120, 235, 215), rgb(75, 200, 190), rgb(150, 80, 220), rgb(25, 35, 70)
-			s(24, 80, 22, 18, GOLD, 0.5); s(24, 80, 10, 8, base, 0.5)
-			s(46, 83, 50, 20, GOLD, 0.5); s(46, 94, 28, 7, GOLD, 0.4); s(72, 78, 28, 8, GOLD, 0.5, -24)
-			s(83, 70, 8, 8, SKIN, 0.5); s(75, 65, 12, 12, SKIN, 0.5); s(64, 60, 18, 18, SKIN, 0.5)
-			s(52, 49, 38, 32, SKIN, 0.45); s(52, 53, 50, 11, ARM, 0.5)
-			s(50, 28, 28, 28, SKIN, 0.5); s(50, 16, 34, 18, HAT, 0.5); s(50, 5, 7, 12, GOLD, 0.5)
-			s(50, 17, 8, 8, GOLD, 0.5); s(44, 28, 5, 5, DARK, 0.5); s(56, 28, 5, 5, DARK, 0.5)
-			s(50, 35, 12, 4, DARK, 0.5)
+			s(50, 86, 92, 20, rgb(246, 214, 146), 0.5); s(50, 76, 12, 18, rgb(120, 76, 44), 0.2)
+			for i, w in ipairs({24, 40, 56}) do
+				s(50, 20 + i * 15, w, 15, rgb(80, 200, 120), 0.5); s(50, 15 + i * 15, w * 0.6, 6, WHITE, 0.5)
+			end
+			s(50, 17, 17, 17, GOLD, 0.15, 45); s(39, 52, 8, 8, rgb(230, 60, 70), 0.5); s(62, 62, 8, 8, GOLD, 0.5)
 		elseif name == "Inventory" then
 			s(50, 20, 38, 30, WHITE, 0.5); s(50, 23, 22, 18, base, 0.5)
 			s(50, 58, 70, 68, WHITE, 0.24); s(50, 41, 70, 30, SHADE, 0.4)
@@ -3430,6 +3427,150 @@ local Calc = window:AddTab("Calculator")
 
 ;(function()
     local News = window:AddTab("New Update")
+    local status
+
+    local function go(area)
+        local root, folder = hrp(), workspace:FindFirstChild("areaCircles")
+        if not (root and folder) then status.Text = "Status: portals not found" return end
+        local circle, inner, best
+        for _, m in ipairs(folder:GetChildren()) do
+            local n, i = m:FindFirstChild("areaName"), m:FindFirstChild("circleInner")
+            if n and n.Value == area[1] and i then
+                local d = (i.Position - root.Position).Magnitude
+                if not best or d < best then circle, inner, best = m, i, d end
+            end
+        end
+        local spot = inner and inner.Position or area[2]
+        status.Text = "Status: travelling to " .. area[1]
+        pcall(function() LP:RequestStreamAroundAsync(spot) end)
+        tp(CFrame.new(spot + Vector3.new(0, 3, 0)))
+        task.wait(0.8)
+        if not circle then
+            status.Text = "Status: at the portal, walk into it"
+            return
+        end
+        local ok, result = pcall(send, rEvents.areaTravelRemote, true, "travelToArea", circle)
+        status.Text = "Status: " .. ((ok and result == true) and ("arrived at " .. area[1])
+            or "the game refused (you may not have it unlocked)")
+    end
+
+    News:AddHeader("New islands")
+    status = News:AddLabel("Status: pick a place")
+    for _, area in ipairs({
+        {"Ancient Ruins", Vector3.new(-280, 24, -699)},
+        {"Forgotten Temple", Vector3.new(3132, 14, 3668)},
+        {"Enchanted Sanctuary", Vector3.new(3268, 14, 3532)},
+        {"Lost Civilization", Vector3.new(3132, 14, 3532)},
+        {"Celestial Gardens", Vector3.new(4456, 134, 5144)},
+        {"The Rift Sanctum", Vector3.new(3268, 14, 3668)},
+        {"Warrior's Coliseum", Vector3.new(-283, 14, 442)},
+        {"Glitch Champions Sanctuary", Vector3.new(-114, 12, 424)},
+        {"Beach", Vector3.new(-38, 10, 1832)},
+    }) do
+        News:AddButton("Go to " .. area[1], function() go(area) end)
+    end
+
+    News:AddHeader("New content")
+    News:AddLabel("New islands: Ancient Ruins, Forgotten Temple, Enchanted Sanctuary, Lost Civilization, Celestial Gardens")
+    News:AddLabel("Warrior's Coliseum: Seasonal Brawls and rankings")
+    News:AddLabel("Clans: team up, level your clan, compete weekly")
+    News:AddLabel("Pet Fusion and Enchantments")
+    News:AddLabel("Roulette and Jokers are unlocked")
+
+    -- Use the game's own menu transition event so opening a menu also closes
+    -- conflicting menus and applies the normal menu state.
+    local function openGameMenu(menuName)
+        local pg = LP:FindFirstChildOfClass("PlayerGui")
+        local mainGui = pg and pg:FindFirstChild("MainGui")
+        if not mainGui then
+            notify("GUI opener", "MainGui isn't loaded yet", 5)
+            return
+        end
+
+        local menu = mainGui:FindFirstChild(menuName, true)
+        if not menu or not menu:IsA("GuiObject") then
+            notify("GUI opener", menuName .. " isn't available in this game version", 5)
+            return
+        end
+
+        local gameGui = mainGui:FindFirstChild("gameGui", true)
+        local effects = gameGui and gameGui:FindFirstChild("guiEffectsEvent")
+        if effects and effects:IsA("BindableEvent") then
+            effects:Fire("resetMenus", menu)
+            notify("GUI opener", menuName .. " opened")
+        else
+            notify("GUI opener", "Game menu controller isn't ready", 5)
+        end
+    end
+
+    News:AddHeader("Open game GUIs")
+    News:AddButton("Open Pet Enchantment", function()
+        openGameMenu("enchantMenu")
+    end)
+    News:AddButton("Open Pet Fusion", function()
+        openGameMenu("fusionMenu")
+    end)
+    News:AddButton("Open Rebirth Mastery", function()
+        openGameMenu("masteryMenu")
+    end)
+    News:AddButton("Open Clan Menu", function()
+        openGameMenu("clanMenu")
+    end)
+    News:AddButton("Open Rift Sanctum", function()
+        openGameMenu("riftMenu")
+    end)
+    News:AddButton("Open Merchant", function()
+        openGameMenu("merchantMenu")
+    end)
+    News:AddButton("Open Season Menu", function()
+        openGameMenu("seasonMenu")
+    end)
+    News:AddButton("Open Glitch Season", function()
+        openGameMenu("glitchMenu")
+    end)
+    News:AddButton("Open Roulette", function()
+        openGameMenu("rouletteMenu")
+    end)
+    News:AddButton("Open Jokers", function()
+        openGameMenu("jokerMenu")
+    end)
+    News:AddButton("Open Inventory", function()
+        openGameMenu("itemsMenu")
+    end)
+    News:AddButton("Open Updates", function()
+        openGameMenu("updatesMenu")
+    end)
+    News:AddButton("Open Packs", function()
+        openGameMenu("packsMenu")
+    end)
+    News:AddButton("Open Free Gifts", function()
+        openGameMenu("freeGiftsMenu")
+    end)
+    News:AddButton("Open Progression Road", function()
+        openGameMenu("roadMenu")
+    end)
+    News:AddButton("Open Quests", function()
+        openGameMenu("questsMenu")
+    end)
+    News:AddButton("Open Character Shop", function()
+        openGameMenu("charactersMenu")
+    end)
+    News:AddButton("Open Attack Shop", function()
+        openGameMenu("attacksMenu")
+    end)
+    News:AddButton("Open Rebirth Menu", function()
+        openGameMenu("rebirthMenu")
+    end)
+    News:AddButton("Open Shop", function()
+        openGameMenu("shopMenu")
+    end)
+    News:AddButton("Open Settings", function()
+        openGameMenu("settingsMenu")
+    end)
+    News:AddButton("Open Moves", function()
+        openGameMenu("movesMenu")
+    end)
+
     News:AddHeader("Auto claim rewards")
 
     local giftStatus = News:AddLabel("Auto Claim Free Gifts: off")
@@ -3729,150 +3870,6 @@ local Calc = window:AddTab("Calculator")
         clanMilestoneStatus.Text = on and "Auto Claim Clan Milestones: checking clan" or "Auto Claim Clan Milestones: off"
         if not on then clanPending = {} end
     end))
-
-    local status
-
-    local function go(area)
-        local root, folder = hrp(), workspace:FindFirstChild("areaCircles")
-        if not (root and folder) then status.Text = "Status: portals not found" return end
-        local circle, inner, best
-        for _, m in ipairs(folder:GetChildren()) do
-            local n, i = m:FindFirstChild("areaName"), m:FindFirstChild("circleInner")
-            if n and n.Value == area[1] and i then
-                local d = (i.Position - root.Position).Magnitude
-                if not best or d < best then circle, inner, best = m, i, d end
-            end
-        end
-        local spot = inner and inner.Position or area[2]
-        status.Text = "Status: travelling to " .. area[1]
-        pcall(function() LP:RequestStreamAroundAsync(spot) end)
-        tp(CFrame.new(spot + Vector3.new(0, 3, 0)))
-        task.wait(0.8)
-        if not circle then
-            status.Text = "Status: at the portal, walk into it"
-            return
-        end
-        local ok, result = pcall(send, rEvents.areaTravelRemote, true, "travelToArea", circle)
-        status.Text = "Status: " .. ((ok and result == true) and ("arrived at " .. area[1])
-            or "the game refused (you may not have it unlocked)")
-    end
-
-    News:AddHeader("New islands")
-    status = News:AddLabel("Status: pick a place")
-    for _, area in ipairs({
-        {"Ancient Ruins", Vector3.new(-280, 24, -699)},
-        {"Forgotten Temple", Vector3.new(3132, 14, 3668)},
-        {"Enchanted Sanctuary", Vector3.new(3268, 14, 3532)},
-        {"Lost Civilization", Vector3.new(3132, 14, 3532)},
-        {"Celestial Gardens", Vector3.new(4456, 134, 5144)},
-        {"The Rift Sanctum", Vector3.new(3268, 14, 3668)},
-        {"Warrior's Coliseum", Vector3.new(-283, 14, 442)},
-        {"Glitch Champions Sanctuary", Vector3.new(-114, 12, 424)},
-        {"Beach", Vector3.new(-38, 10, 1832)},
-    }) do
-        News:AddButton("Go to " .. area[1], function() go(area) end)
-    end
-
-    News:AddHeader("New content")
-    News:AddLabel("New islands: Ancient Ruins, Forgotten Temple, Enchanted Sanctuary, Lost Civilization, Celestial Gardens")
-    News:AddLabel("Warrior's Coliseum: Seasonal Brawls and rankings")
-    News:AddLabel("Clans: team up, level your clan, compete weekly")
-    News:AddLabel("Pet Fusion and Enchantments")
-    News:AddLabel("Roulette and Jokers are unlocked")
-
-    -- Use the game's own menu transition event so opening a menu also closes
-    -- conflicting menus and applies the normal menu state.
-    local function openGameMenu(menuName)
-        local pg = LP:FindFirstChildOfClass("PlayerGui")
-        local mainGui = pg and pg:FindFirstChild("MainGui")
-        if not mainGui then
-            notify("GUI opener", "MainGui isn't loaded yet", 5)
-            return
-        end
-
-        local menu = mainGui:FindFirstChild(menuName, true)
-        if not menu or not menu:IsA("GuiObject") then
-            notify("GUI opener", menuName .. " isn't available in this game version", 5)
-            return
-        end
-
-        local gameGui = mainGui:FindFirstChild("gameGui", true)
-        local effects = gameGui and gameGui:FindFirstChild("guiEffectsEvent")
-        if effects and effects:IsA("BindableEvent") then
-            effects:Fire("resetMenus", menu)
-            notify("GUI opener", menuName .. " opened")
-        else
-            notify("GUI opener", "Game menu controller isn't ready", 5)
-        end
-    end
-
-    News:AddHeader("Open game GUIs")
-    News:AddButton("Open Pet Enchantment", function()
-        openGameMenu("enchantMenu")
-    end)
-    News:AddButton("Open Pet Fusion", function()
-        openGameMenu("fusionMenu")
-    end)
-    News:AddButton("Open Rebirth Mastery", function()
-        openGameMenu("masteryMenu")
-    end)
-    News:AddButton("Open Clan Menu", function()
-        openGameMenu("clanMenu")
-    end)
-    News:AddButton("Open Rift Sanctum", function()
-        openGameMenu("riftMenu")
-    end)
-    News:AddButton("Open Merchant", function()
-        openGameMenu("merchantMenu")
-    end)
-    News:AddButton("Open Season Menu", function()
-        openGameMenu("seasonMenu")
-    end)
-    News:AddButton("Open Glitch Season", function()
-        openGameMenu("glitchMenu")
-    end)
-    News:AddButton("Open Roulette", function()
-        openGameMenu("rouletteMenu")
-    end)
-    News:AddButton("Open Jokers", function()
-        openGameMenu("jokerMenu")
-    end)
-    News:AddButton("Open Inventory", function()
-        openGameMenu("itemsMenu")
-    end)
-    News:AddButton("Open Updates", function()
-        openGameMenu("updatesMenu")
-    end)
-    News:AddButton("Open Packs", function()
-        openGameMenu("packsMenu")
-    end)
-    News:AddButton("Open Free Gifts", function()
-        openGameMenu("freeGiftsMenu")
-    end)
-    News:AddButton("Open Progression Road", function()
-        openGameMenu("roadMenu")
-    end)
-    News:AddButton("Open Quests", function()
-        openGameMenu("questsMenu")
-    end)
-    News:AddButton("Open Character Shop", function()
-        openGameMenu("charactersMenu")
-    end)
-    News:AddButton("Open Attack Shop", function()
-        openGameMenu("attacksMenu")
-    end)
-    News:AddButton("Open Rebirth Menu", function()
-        openGameMenu("rebirthMenu")
-    end)
-    News:AddButton("Open Shop", function()
-        openGameMenu("shopMenu")
-    end)
-    News:AddButton("Open Settings", function()
-        openGameMenu("settingsMenu")
-    end)
-    News:AddButton("Open Moves", function()
-        openGameMenu("movesMenu")
-    end)
 
     News:AddHeader("Game fixes")
     News:AddLabel("x2 Strength Pass works with every weight, machine, rock and snack")
@@ -5728,6 +5725,886 @@ Inv:AddHeader("Crystals")
             folder:AddSwitch("Sell " .. pet, function(on) sell[pet] = on or nil end)
         end
     end
+end)()
+
+
+
+Inv:AddHeader("Full Hank Glitch + Fusion")
+;(function()
+    local CRYSTAL_NAME = "Battle Legends Crystal"
+    local HANK_NAME = "Hank"
+    local BATTLE_LEGENDS_PETS = {
+        "Alien Girl", "Green-Fly", "Ice Ice", "Slitherman", "Hank", "Gold Warrior",
+    }
+    local FUSION_CORES = 3
+    local glitchSeconds = 5 * 60
+    local activePunchDuration = glitchSeconds
+    local DEFAULT_MAX_OPENS = 50
+
+    local maxCrystalOpens = DEFAULT_MAX_OPENS
+    local hankTargetOverride = 0
+    local status = Inv:AddLabel("Full Hank Cycle: off")
+    local activeId = nil
+    local autoSwitch
+    local monitorGui, monitorStatus, monitorTimer, monitorFill, monitorCycle
+    local monitorDragConnection
+    local lastPunchRemaining = glitchSeconds
+    local monitorSteps = {
+        "Get Hanks from Battle Legends Crystal",
+        "Temporarily auto-sell other crystal pets",
+        "Equip Hank set",
+        "Teleport to Muscle King",
+        "Auto-punch for selected duration",
+        "Unequip Punch and travel to Rift Collector",
+        "Fuse glitched Hanks using 3 Fusion Cores",
+        "Restore previous pet loadout and repeat",
+    }
+    local monitorStepLabels = {}
+    local currentCycle, currentStep = 0, 0
+
+    local function updateMonitor(step, message)
+        if step then currentStep = step end
+        if monitorStatus then monitorStatus.Text = tostring(message or "Waiting") end
+        if monitorCycle then monitorCycle.Text = ("Cycle %d / Step %d of %d"):format(
+            currentCycle, currentStep, #monitorSteps) end
+        for i, label in ipairs(monitorStepLabels) do
+            if label and label.Parent then
+                local marker = i < currentStep and "✓ " or (i == currentStep and "➤ " or "○ ")
+                label.Text = marker .. monitorSteps[i]
+                label.TextColor3 = i < currentStep and Color3.fromRGB(105, 220, 150)
+                    or (i == currentStep and Color3.fromRGB(255, 225, 130) or Color3.fromRGB(175, 180, 190))
+            end
+        end
+    end
+
+    local function createMonitor()
+        if monitorGui and monitorGui.Parent then
+            monitorGui.Enabled = true
+            return
+        end
+        local playerGui = LP:WaitForChild("PlayerGui")
+        monitorGui = Instance.new("ScreenGui")
+        monitorGui.Name = "PulseHankCycleMonitor"
+        monitorGui.ResetOnSpawn = false
+        monitorGui.DisplayOrder = 250
+        monitorGui.Parent = playerGui
+
+        local frame = Instance.new("Frame")
+        frame.Name = "Window"
+        frame.Size = UDim2.fromOffset(360, 345)
+        frame.Position = UDim2.new(1, -380, 0.25, 0)
+        frame.BackgroundColor3 = Color3.fromRGB(18, 21, 29)
+        frame.BorderSizePixel = 0
+        frame.Active = true
+        frame.Parent = monitorGui
+        Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 12)
+        local stroke = Instance.new("UIStroke", frame)
+        stroke.Color = Color3.fromRGB(65, 125, 205)
+        stroke.Transparency = 0.25
+
+        local header = Instance.new("TextLabel")
+        header.Size = UDim2.new(1, -16, 0, 34)
+        header.Position = UDim2.fromOffset(12, 4)
+        header.BackgroundTransparency = 1
+        header.Font = Enum.Font.GothamBold
+        header.TextSize = 15
+        header.TextXAlignment = Enum.TextXAlignment.Left
+        header.TextColor3 = Color3.new(1, 1, 1)
+        header.Text = "PULSE  •  FULL HANK GLITCH CYCLE"
+        header.Active = true
+        header.Parent = frame
+
+        local delete = Instance.new("TextButton")
+        delete.Size = UDim2.fromOffset(28, 26)
+        delete.Position = UDim2.new(1, -36, 0, 7)
+        delete.BackgroundColor3 = Color3.fromRGB(145, 55, 60)
+        delete.Text = "×"
+        delete.TextColor3 = Color3.new(1, 1, 1)
+        delete.TextSize = 20
+        delete.Font = Enum.Font.GothamBold
+        delete.Parent = frame
+        Instance.new("UICorner", delete).CornerRadius = UDim.new(0, 6)
+        delete.Activated:Connect(function()
+            if monitorDragConnection then monitorDragConnection:Disconnect(); monitorDragConnection = nil end
+            if monitorGui then monitorGui:Destroy(); monitorGui = nil end
+            monitorStatus, monitorTimer, monitorFill, monitorCycle = nil, nil, nil, nil
+            table.clear(monitorStepLabels)
+        end)
+
+        monitorCycle = Instance.new("TextLabel")
+        monitorCycle.Position = UDim2.fromOffset(14, 42)
+        monitorCycle.Size = UDim2.new(1, -28, 0, 20)
+        monitorCycle.BackgroundTransparency = 1
+        monitorCycle.Font = Enum.Font.Gotham
+        monitorCycle.TextSize = 12
+        monitorCycle.TextXAlignment = Enum.TextXAlignment.Left
+        monitorCycle.TextColor3 = Color3.fromRGB(180, 190, 205)
+        monitorCycle.Parent = frame
+
+        monitorStatus = Instance.new("TextLabel")
+        monitorStatus.Position = UDim2.fromOffset(14, 64)
+        monitorStatus.Size = UDim2.new(1, -28, 0, 38)
+        monitorStatus.BackgroundTransparency = 1
+        monitorStatus.Font = Enum.Font.GothamSemibold
+        monitorStatus.TextSize = 13
+        monitorStatus.TextWrapped = true
+        monitorStatus.TextXAlignment = Enum.TextXAlignment.Left
+        monitorStatus.TextYAlignment = Enum.TextYAlignment.Top
+        monitorStatus.TextColor3 = Color3.fromRGB(245, 245, 250)
+        monitorStatus.Parent = frame
+
+        monitorTimer = Instance.new("TextLabel")
+        monitorTimer.Position = UDim2.fromOffset(14, 105)
+        monitorTimer.Size = UDim2.new(1, -28, 0, 34)
+        monitorTimer.BackgroundTransparency = 1
+        monitorTimer.Font = Enum.Font.GothamBold
+        monitorTimer.TextSize = 26
+        monitorTimer.Text = "05:00"
+        monitorTimer.TextColor3 = Color3.fromRGB(120, 190, 255)
+        monitorTimer.Parent = frame
+
+        local durationLabel = Instance.new("TextLabel")
+        durationLabel.Position = UDim2.fromOffset(14, 140)
+        durationLabel.Size = UDim2.fromOffset(145, 22)
+        durationLabel.BackgroundTransparency = 1
+        durationLabel.Font = Enum.Font.Gotham
+        durationLabel.TextSize = 11
+        durationLabel.TextXAlignment = Enum.TextXAlignment.Left
+        durationLabel.TextColor3 = Color3.fromRGB(190, 200, 215)
+        durationLabel.Text = "Punch duration (minutes)"
+        durationLabel.Parent = frame
+
+        local durationBox = Instance.new("TextBox")
+        durationBox.Position = UDim2.fromOffset(160, 139)
+        durationBox.Size = UDim2.fromOffset(62, 24)
+        durationBox.BackgroundColor3 = Color3.fromRGB(35, 42, 55)
+        durationBox.BorderSizePixel = 0
+        durationBox.Font = Enum.Font.GothamSemibold
+        durationBox.TextSize = 12
+        durationBox.TextColor3 = Color3.new(1, 1, 1)
+        durationBox.PlaceholderText = "Minutes"
+        durationBox.Text = tostring(math.floor(glitchSeconds / 60))
+        durationBox.ClearTextOnFocus = false
+        durationBox.Parent = frame
+        Instance.new("UICorner", durationBox).CornerRadius = UDim.new(0, 5)
+
+        local applyDuration = Instance.new("TextButton")
+        applyDuration.Position = UDim2.fromOffset(230, 139)
+        applyDuration.Size = UDim2.fromOffset(58, 24)
+        applyDuration.BackgroundColor3 = Color3.fromRGB(45, 105, 175)
+        applyDuration.BorderSizePixel = 0
+        applyDuration.Font = Enum.Font.GothamBold
+        applyDuration.TextSize = 11
+        applyDuration.TextColor3 = Color3.new(1, 1, 1)
+        applyDuration.Text = "Apply"
+        applyDuration.Parent = frame
+        Instance.new("UICorner", applyDuration).CornerRadius = UDim.new(0, 5)
+        applyDuration.Activated:Connect(function()
+            local minutes = tonumber(durationBox.Text)
+            if not minutes or minutes ~= math.floor(minutes) or minutes < 1 or minutes > 120 then
+                durationLabel.Text = "Enter 1–120 minutes"
+                durationLabel.TextColor3 = Color3.fromRGB(255, 125, 125)
+                return
+            end
+            glitchSeconds = minutes * 60
+            durationLabel.Text = "Punch duration (minutes)"
+            durationLabel.TextColor3 = Color3.fromRGB(190, 200, 215)
+            if not activeId then
+                activePunchDuration = glitchSeconds
+                lastPunchRemaining = glitchSeconds
+                if monitorTimer then monitorTimer.Text = ("%02d:%02d"):format(minutes, 0) end
+                if monitorFill then monitorFill.Size = UDim2.fromScale(0, 1) end
+            end
+            say(("Punch duration set to %d minute(s). Applies to the next punch cycle."):format(minutes))
+        end)
+
+        local bar = Instance.new("Frame")
+        bar.Position = UDim2.fromOffset(14, 169)
+        bar.Size = UDim2.new(1, -28, 0, 7)
+        bar.BackgroundColor3 = Color3.fromRGB(48, 55, 68)
+        bar.BorderSizePixel = 0
+        bar.Parent = frame
+        Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
+        monitorFill = Instance.new("Frame")
+        monitorFill.Size = UDim2.fromScale(0, 1)
+        monitorFill.BackgroundColor3 = Color3.fromRGB(55, 155, 245)
+        monitorFill.BorderSizePixel = 0
+        monitorFill.Parent = bar
+        Instance.new("UICorner", monitorFill).CornerRadius = UDim.new(1, 0)
+
+        for i, stepName in ipairs(monitorSteps) do
+            local line = Instance.new("TextLabel")
+            line.Position = UDim2.fromOffset(14, 185 + (i - 1) * 18)
+            line.Size = UDim2.new(1, -28, 0, 18)
+            line.BackgroundTransparency = 1
+            line.Font = Enum.Font.Gotham
+            line.TextSize = 11
+            line.TextXAlignment = Enum.TextXAlignment.Left
+            line.Text = "○ " .. stepName
+            line.TextColor3 = Color3.fromRGB(175, 180, 190)
+            line.Parent = frame
+            monitorStepLabels[i] = line
+        end
+
+        -- Drag the floating monitor by its title bar.
+        local dragging, dragInput, dragStart, startPos = false, nil, nil, nil
+        header.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                dragging, dragStart, startPos = true, input.Position, frame.Position
+                input.Changed:Connect(function()
+                    if input.UserInputState == Enum.UserInputState.End then dragging = false end
+                end)
+            end
+        end)
+        header.InputChanged:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+                dragInput = input
+            end
+        end)
+        monitorDragConnection = UIS.InputChanged:Connect(function(input)
+            if dragging and (input == dragInput or input.UserInputType == Enum.UserInputType.MouseMovement) then
+                local delta = input.Position - dragStart
+                frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X,
+                    startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+            end
+        end)
+        monitorTimer.Text = ("%02d:%02d"):format(math.floor(lastPunchRemaining / 60), lastPunchRemaining % 60)
+        monitorFill.Size = UDim2.fromScale(math.clamp(1 - lastPunchRemaining / activePunchDuration, 0, 1), 1)
+        updateMonitor(currentStep, "Monitor ready; automation is idle.")
+    end
+
+    local function setPunchTimer(remaining)
+        lastPunchRemaining = math.clamp(remaining, 0, activePunchDuration)
+        if monitorTimer then
+            monitorTimer.Text = ("%02d:%02d"):format(math.floor(remaining / 60), remaining % 60)
+        end
+        if monitorFill then monitorFill.Size = UDim2.fromScale(math.clamp(1 - remaining / activePunchDuration, 0, 1), 1) end
+    end
+
+    local function say(message)
+        local msg = tostring(message)
+        if status then pcall(function() status.Text = "Full Hank Cycle: " .. msg end) end
+        updateMonitor(nil, msg)
+    end
+
+    local function alive(id)
+        return activeId == id and S.fullHankFusion == id
+    end
+
+    local function slotLimit()
+        local amount = (LP.MembershipType == Enum.MembershipType.Premium) and 3 or 2
+        local passes = LP:FindFirstChild("ownedGamepasses")
+        if passes and passes:FindFirstChild("+2 Pet Slots") then
+            amount = amount + 2
+        end
+        local ultimates = LP:FindFirstChild("ultimatesFolder")
+        local extra = ultimates and ultimates:FindFirstChild("+1 Pet Slot")
+        if extra and (extra:IsA("IntValue") or extra:IsA("NumberValue")) then
+            amount = amount + math.max(0, extra.Value)
+        end
+        return math.clamp(math.floor(amount), 1, 10)
+    end
+
+    local function allHanks()
+        local result = {}
+        local root = LP:FindFirstChild("petsFolder")
+        if not root then return result end
+        for _, category in ipairs(root:GetChildren()) do
+            if category:IsA("Folder") then
+                for _, pet in ipairs(category:GetChildren()) do
+                    if pet:IsA("StringValue") and pet.Name == HANK_NAME then
+                        table.insert(result, pet)
+                    end
+                end
+            end
+        end
+        return result
+    end
+
+    local function equippedList()
+        local result = {}
+        local root = LP:FindFirstChild("equippedPets")
+        for _, slot in ipairs(root and root:GetChildren() or {}) do
+            local ref = slot:FindFirstChild("petReference")
+            if ref and ref:IsA("ObjectValue") and ref.Value then
+                table.insert(result, ref.Value)
+            end
+        end
+        return result
+    end
+
+    local function equippedSet()
+        local result = {}
+        for _, pet in ipairs(equippedList()) do
+            result[pet] = true
+        end
+        return result
+    end
+
+    local function setAutoSell(remote, petName, enabled)
+        local ok, result = pcall(remote.InvokeServer, remote, "setAutoSell", petName, enabled)
+        return ok and result ~= nil, result
+    end
+
+    local function autoSellEnabled(petName)
+        local folder = LP:FindFirstChild("autoSellPets")
+        return folder ~= nil and folder:FindFirstChild(petName) ~= nil
+    end
+
+    local function setTemporaryBattleCrystalAutoSell(remote, previous)
+        for _, petName in ipairs(BATTLE_LEGENDS_PETS) do
+            previous[petName] = autoSellEnabled(petName)
+        end
+
+        -- Keep Hank. Let the game's own per-pet auto-sell handle the other five drops.
+        for _, petName in ipairs(BATTLE_LEGENDS_PETS) do
+            local desired = petName ~= HANK_NAME
+            if previous[petName] ~= desired then
+                local ok = setAutoSell(remote, petName, desired)
+                if not ok then
+                    error("Could not configure Battle Legends auto-sell for " .. petName)
+                end
+                task.wait(0.12)
+            end
+        end
+    end
+
+    local function restoreBattleCrystalAutoSell(remote, previous)
+        if not remote or not previous then return end
+        -- Send the prior state for every configured pet; replication may lag the server response.
+        for petName, wasEnabled in pairs(previous) do
+            pcall(remote.InvokeServer, remote, "setAutoSell", petName, wasEnabled)
+            task.wait(0.08)
+        end
+    end
+
+    local function moveToBattleLegendsCrystal(id)
+        local fallback = Vector3.new(-5079.4, 23.1, 4229.9)
+        local mapFolder = workspace:FindFirstChild("mapCrystalsFolder")
+        local model = mapFolder and mapFolder:FindFirstChild(CRYSTAL_NAME)
+        local position = fallback
+
+        if model and model:IsA("Model") then
+            local ok, pivot = pcall(function() return model:GetPivot() end)
+            if ok then position = pivot.Position end
+        elseif model and model:IsA("BasePart") then
+            position = model.Position
+        end
+
+        if not alive(id) then return false end
+        pcall(function() LP:RequestStreamAroundAsync(position) end)
+        tp(CFrame.lookAt(position + Vector3.new(0, 3, 8), position))
+        task.wait(0.8)
+
+        if not alive(id) then return false end
+        return true
+    end
+
+    local function hatchEnoughHanks(id, targetCount, maxOpens, openRemote)
+        local current = #allHanks()
+        if current >= targetCount then
+            say(("already have %d/%d Hanks; skipping crystal purchases"):format(current, targetCount))
+            return true
+        end
+
+        updateMonitor(1, "Travelling to Battle Legends Crystal and checking Hank count.")
+        say("travelling to Battle Legends Crystal")
+        if not moveToBattleLegendsCrystal(id) then return false end
+
+        local previousAutoSell = {}
+        local hatchOk, hatchError = pcall(function()
+            updateMonitor(2, "Temporarily enabling auto-sell for the five non-Hank drops.")
+            setTemporaryBattleCrystalAutoSell(openRemote, previousAutoSell)
+
+            for attempt = 1, maxOpens do
+                if not alive(id) then break end
+
+                current = #allHanks()
+                if current >= targetCount then break end
+
+                local ok, itemName = pcall(openRemote.InvokeServer, openRemote, "openCrystal", CRYSTAL_NAME)
+                if not ok or itemName == nil or itemName == false then
+                    error("crystal opening was rejected; check currency, capacity, and crystal access")
+                end
+
+                task.wait(0.45)
+                current = #allHanks()
+                say(("opening %s: Hank %d/%d, attempt %d/%d (last: %s)"):format(
+                    CRYSTAL_NAME, current, targetCount, attempt, maxOpens, tostring(itemName)))
+            end
+        end)
+
+        -- Restore even when enabling auto-sell or opening a crystal fails midway.
+        restoreBattleCrystalAutoSell(openRemote, previousAutoSell)
+
+        current = #allHanks()
+        if not hatchOk then
+            error(tostring(hatchError))
+        end
+        if not alive(id) then return false end
+        if current < 2 then
+            error(("only %d Hank found; need at least 2 to make a primary + fusion fodder"):format(current))
+        end
+        if current < targetCount then
+            say(("reached open limit with %d/%d Hanks; continuing with the Hanks obtained"):format(
+                current, targetCount))
+        end
+        return true
+    end
+
+    local function applyHankLoadout(id, selected, equipRemote, previous)
+        previous = previous or equippedList()
+
+        for _, pet in ipairs(previous) do
+            if not alive(id) then return previous, false end
+            if pet and pet.Parent then
+                send(equipRemote, true, "unequipPet", pet)
+                task.wait(0.12)
+            end
+        end
+
+        for _, pet in ipairs(selected) do
+            if not alive(id) then return previous, false end
+            if pet and pet.Parent then
+                send(equipRemote, true, "equipPet", pet)
+                task.wait(0.16)
+            end
+        end
+
+        task.wait(0.45)
+        local nowEquipped = equippedSet()
+        local equippedCount = 0
+        for _, pet in ipairs(selected) do
+            if nowEquipped[pet] then equippedCount = equippedCount + 1 end
+        end
+        return previous, equippedCount == #selected
+    end
+
+    local function restoreLoadout(previous, equipRemote)
+        if not equipRemote or not previous then return end
+
+        for _, pet in ipairs(equippedList()) do
+            if pet and pet.Parent then
+                pcall(send, equipRemote, true, "unequipPet", pet)
+                task.wait(0.10)
+            end
+        end
+
+        for _, pet in ipairs(previous) do
+            if pet and pet.Parent then
+                pcall(send, equipRemote, true, "equipPet", pet)
+                task.wait(0.14)
+            end
+        end
+    end
+
+    local function punchForSelectedDuration(id)
+        updateMonitor(4, "Teleporting to Muscle King.")
+        say("entering Muscle King")
+        pcall(enterKing)
+        task.wait(0.6)
+        if not alive(id) then return false end
+
+        local root = hrp()
+        if not root or (root.Position - kingPos.Position).Magnitude > 400 then
+            error("could not reach Muscle King Gym")
+        end
+
+        updateMonitor(5, "Auto-punching at Muscle King. Glitch timer is running.")
+        activePunchDuration = glitchSeconds
+        local finishAt = os.clock() + activePunchDuration
+        local lastShown = -1
+        setPunchTimer(activePunchDuration)
+        local tool = equipTool("Punch")
+        if not tool then
+            error("Punch tool was not found in Character or Backpack")
+        end
+
+        while alive(id) and os.clock() < finishAt do
+            local remaining = math.max(0, math.ceil(finishAt - os.clock()))
+            setPunchTimer(remaining)
+            if remaining ~= lastShown then
+                say(("auto punching at Muscle King; glitch window %d:%02d remaining"):format(
+                    remaining // 60, remaining % 60))
+                lastShown = remaining
+            end
+
+            tool = equipTool("Punch")
+            if not tool then
+                error("Punch tool disappeared during the selected glitch window")
+            end
+            pcall(function() tool:Activate() end)
+            task.wait(0.12)
+        end
+
+        pcall(unequipTool, "Punch")
+        return alive(id)
+    end
+
+    local function moveToRiftCollector(id)
+        updateMonitor(6, "Unequipping Punch and travelling to the Rift Collector.")
+        say("travelling to the Rift Collector for fusion")
+        local interactables = workspace:FindFirstChild("Interactables")
+        local circle = interactables and interactables:FindFirstChild("riftExchangeCircle")
+        if not circle then
+            error("Rift Exchange circle is not loaded; cannot confirm Fusion access")
+        end
+
+        local pivotPosition = circle:GetPivot().Position
+        pcall(function() LP:RequestStreamAroundAsync(pivotPosition) end)
+
+        local inner = circle:FindFirstChild("circleInner") or circle:WaitForChild("circleInner", 6)
+        if not inner or not inner:IsA("BasePart") then
+            error("Rift Collector circleInner did not load; fusion was not attempted")
+        end
+
+        local playerGui = LP:FindFirstChildOfClass("PlayerGui") or LP:WaitForChild("PlayerGui", 10)
+        local mainGui = playerGui and (playerGui:FindFirstChild("MainGui") or playerGui:WaitForChild("MainGui", 10))
+        local menus = mainGui and mainGui:FindFirstChild("Menus")
+        local riftGui = menus and menus:FindFirstChild("riftGui")
+        local riftMenu = riftGui and riftGui:FindFirstChild("riftMenu")
+        if not riftMenu then
+            error("Rift menu UI was not found; cannot verify collector access")
+        end
+
+        if not alive(id) then return false end
+        tp(CFrame.new(inner.Position + Vector3.new(0, 3, 0)))
+
+        local deadline = os.clock() + 8
+        while alive(id) and os.clock() < deadline do
+            if riftMenu:GetAttribute("AtCollector") == true then
+                say("Rift Collector access confirmed")
+                return true
+            end
+            task.wait(0.1)
+        end
+
+        error("the game did not register you inside the Rift Collector circle; fusion was not attempted")
+    end
+
+    local function fuseHankGlitchSet(id, fusionRemote, preserveSet)
+        local shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+        local configurations = shared:WaitForChild("Configurations")
+        local modules = shared:WaitForChild("Modules")
+        local FusionConfig = require(configurations:WaitForChild("FusionConfig"))
+        local FusionRules = require(modules:WaitForChild("FusionRules"))
+        local PetUpgrades = require(modules:WaitForChild("PetUpgrades"))
+
+        local candidates = {}
+        for _, pet in ipairs(allHanks()) do
+            if pet.Parent and FusionRules.canBePrimary(pet) then
+                table.insert(candidates, pet)
+            end
+        end
+        table.sort(candidates, function(a, b)
+            local ap = PetUpgrades.points(a)
+            local bp = PetUpgrades.points(b)
+            if ap ~= bp then return ap > bp end
+            return FusionRules.glitched(a) > FusionRules.glitched(b)
+        end)
+
+        local primary = candidates[1]
+        if not primary then
+            error("no Hank can be used as the primary pet")
+        end
+
+        -- The primary remains. Every other selected Hank must be unequipped before it can be absorbed.
+        local equipRemote = rEvents:FindFirstChild("equipPetEvent")
+        if not equipRemote then error("equipPetEvent remote was not found") end
+
+        for _, pet in ipairs(equippedList()) do
+            if pet ~= primary and pet and pet.Parent then
+                send(equipRemote, true, "unequipPet", pet)
+                task.wait(0.12)
+            end
+        end
+        task.wait(0.35)
+        if not alive(id) then return false end
+
+        local worn = equippedSet()
+        local fodder = {}
+        for _, pet in ipairs(allHanks()) do
+            if pet ~= primary
+                and FusionRules.glitched(pet) >= 1
+                and FusionRules.protection(pet) == nil
+                and not worn[pet]
+                and not (preserveSet and preserveSet[pet]) then
+                table.insert(fodder, pet)
+            end
+        end
+        table.sort(fodder, function(a, b)
+            return FusionRules.points(a) > FusionRules.points(b)
+        end)
+
+        while #fodder > FusionConfig.MaxPets do
+            table.remove(fodder)
+        end
+        if #fodder == 0 then
+            error("no other Hank has a glitched stat and is safe to absorb; the 5-minute window may not have produced a glitch")
+        end
+
+        local callOk, first, second, third, fourth = pcall(
+            fusionRemote.InvokeServer, fusionRemote, "state")
+        if not callOk then error("could not read fusion state: " .. tostring(first)) end
+
+        local fusionState
+        local returned = {first, second, third, fourth}
+        for i = 1, 4 do
+            local value = returned[i]
+            if type(value) == "table"
+                and type(value.materials) == "table"
+                and value.gems ~= nil then
+                fusionState = value
+            end
+        end
+        if not fusionState then error("fusion state response did not include Gems and materials") end
+        if fusionState.unlocked ~= true then
+            error("Fusion is still locked on this account; complete the game's Rift requirements first")
+        end
+
+        local availableCores = tonumber(fusionState.materials.FusionCore) or 0
+        if availableCores < FUSION_CORES then
+            error(("need 3 Fusion Cores but only have %d"):format(availableCores))
+        end
+
+        local totalPoints = 0
+        for _, pet in ipairs(fodder) do
+            totalPoints = totalPoints + FusionRules.points(pet)
+        end
+
+        local fusionEnchant = PetUpgrades.enchant(primary, "Fusion")
+        local enchantAmount = fusionEnchant and fusionEnchant.amount or 0
+        local currentPoints = PetUpgrades.points(primary)
+        local preview = FusionConfig.preview(
+            currentPoints,
+            totalPoints,
+            FUSION_CORES,
+            enchantAmount,
+            tonumber(fusionState.discount) or 0
+        )
+
+        if preview.gained <= 0 then
+            error("primary Hank is already fully fused")
+        end
+        local currentGems = tonumber(fusionState.gems) or 0
+        if currentGems < preview.gems then
+            error(("need %s Gems for fusion but have %s"):format(
+                tostring(preview.gems), tostring(currentGems)))
+        end
+
+        if not alive(id) then return false end
+        updateMonitor(7, "Fusion check passed; sending the fusion request with 3 Fusion Cores.")
+        say(("fusing %s with %d glitched Hank(s) and 3 Fusion Cores"):format(
+            primary.Name, #fodder))
+
+        local fuseOk, result, reason = pcall(fusionRemote.InvokeServer, fusionRemote, "fuse", {
+            primary = primary,
+            pets = fodder,
+            cores = FUSION_CORES,
+            points = preview.newPoints,
+            gems = preview.gems,
+        })
+        if not fuseOk then
+            error("fusion request failed: " .. tostring(result))
+        end
+        -- Match the game's EndgameUI.ask success check, which accepts any truthy result.
+        if not result then
+            error("server rejected the fusion: " .. tostring(reason or result))
+        end
+
+        task.wait(0.7)
+        return true, primary.Name, #fodder, preview.gained
+    end
+
+    local CYCLE_RESTART_DELAY = 10
+
+    local function runOneHankCycle(id, cycleNumber)
+        local autoSellRemote = rEvents:FindFirstChild("openCrystalRemote")
+        local fusionRemote = rEvents:FindFirstChild("fusionRemote")
+        local equipRemote = rEvents:FindFirstChild("equipPetEvent")
+        local previousLoadout
+        local loadoutChanged = false
+        local completed = false
+
+        local ok, err = pcall(function()
+            if not autoSellRemote or not autoSellRemote:IsA("RemoteFunction") then
+                error("openCrystalRemote is unavailable")
+            end
+            if not fusionRemote or not fusionRemote:IsA("RemoteFunction") then
+                error("fusionRemote is unavailable")
+            end
+            if not equipRemote then
+                error("equipPetEvent is unavailable")
+            end
+
+            local slots = slotLimit()
+            local targetCount = hankTargetOverride > 0 and hankTargetOverride or slots
+            targetCount = math.clamp(targetCount, 2, slots)
+
+            if not hatchEnoughHanks(id, targetCount, maxCrystalOpens, autoSellRemote) then
+                return
+            end
+            if not alive(id) then return end
+
+            local hanks = allHanks()
+            table.sort(hanks, function(a, b)
+                local ag = a:FindFirstChild("glitchBonuses")
+                local bg = b:FindFirstChild("glitchBonuses")
+                local at, bt = 0, 0
+                for _, v in ipairs(ag and ag:GetChildren() or {}) do
+                    if v:IsA("IntValue") or v:IsA("NumberValue") then
+                        at = at + math.max(0, v.Value)
+                    end
+                end
+                for _, v in ipairs(bg and bg:GetChildren() or {}) do
+                    if v:IsA("IntValue") or v:IsA("NumberValue") then
+                        bt = bt + math.max(0, v.Value)
+                    end
+                end
+                return at < bt
+            end)
+
+            local selected = {}
+            for i = 1, math.min(#hanks, targetCount) do
+                selected[i] = hanks[i]
+            end
+            if #selected < 2 then
+                error("need at least 2 Hanks to glitch and fuse")
+            end
+
+            updateMonitor(3, "Equipping the selected Hank set.")
+            say(("cycle %d: equipping %d Hank(s) in %d pet slots"):format(
+                cycleNumber, #selected, slots))
+            previousLoadout = equippedList()
+            loadoutChanged = true
+            local _, equipConfirmed = applyHankLoadout(id, selected, equipRemote, previousLoadout)
+            if not alive(id) then return end
+            if not equipConfirmed then
+                error("the game did not confirm that every selected Hank was equipped")
+            end
+
+            if not punchForSelectedDuration(id) then return end
+            if not alive(id) then return end
+            pcall(unequipTool, "Punch")
+
+            if not moveToRiftCollector(id) then return end
+            if not alive(id) then return end
+
+            local preserveSet = {}
+            for _, pet in ipairs(previousLoadout or {}) do
+                preserveSet[pet] = true
+            end
+            local success, primaryName, used, gained =
+                fuseHankGlitchSet(id, fusionRemote, preserveSet)
+            if success then
+                say(("cycle %d complete: %s gained %s Fusion Points from %d glitched Hank(s) + 3 cores"):format(
+                    cycleNumber, primaryName, tostring(gained), used))
+                completed = true
+            end
+        end)
+
+        -- Per-cycle cleanup: restore gear even when this cycle fails or the user stops it.
+        pcall(unequipTool, "Punch")
+        if loadoutChanged and previousLoadout then
+            updateMonitor(8, "Restoring the previous pet loadout.")
+            pcall(restoreLoadout, previousLoadout, equipRemote)
+        end
+
+        if not alive(id) then
+            return false, "stopped"
+        end
+        if not ok then
+            return false, tostring(err)
+        end
+        if not completed then
+            return false, "cycle exited before the fusion was confirmed"
+        end
+        return true
+    end
+
+    local function runCycle(on)
+        if on then
+            if activeId then return end
+            local id = {}
+            activeId = id
+            S.fullHankFusion = id
+            createMonitor()
+
+            task.spawn(function()
+                local cycleNumber = 0
+                while alive(id) do
+                    cycleNumber = cycleNumber + 1
+                    currentCycle = cycleNumber
+                    currentStep = 0
+                    setPunchTimer(activePunchDuration)
+                    updateMonitor(1, ("Starting cycle %d."):format(cycleNumber))
+                    say(("starting cycle %d"):format(cycleNumber))
+
+                    local success, reason = runOneHankCycle(id, cycleNumber)
+                    if not alive(id) then break end
+                    if not success then
+                        say(("stopped on cycle %d: %s"):format(cycleNumber, tostring(reason)))
+                        break
+                    end
+
+                    updateMonitor(8, ("Cycle %d successful; restarting in %d seconds."):format(
+                        cycleNumber, CYCLE_RESTART_DELAY))
+                    say(("cycle %d successful; restarting in %d seconds"):format(
+                        cycleNumber, CYCLE_RESTART_DELAY))
+                    local resumeAt = os.clock() + CYCLE_RESTART_DELAY
+                    while alive(id) and os.clock() < resumeAt do
+                        task.wait(0.2)
+                    end
+                end
+
+                if activeId == id then activeId = nil end
+                if S.fullHankFusion == id then S.fullHankFusion = nil end
+                setPunchTimer(activePunchDuration)
+                if autoSwitch then
+                    pcall(function() autoSwitch:Set(false) end)
+                end
+                if alive(id) then
+                    say("stopped")
+                elseif activeId ~= id then
+                    -- Preserve the last useful stopped/error message written above.
+                end
+            end)
+        else
+            if activeId then
+                activeId = nil
+                S.fullHankFusion = nil
+                say("stopping; finishing cleanup and restoring your previous loadout")
+            end
+        end
+    end
+
+    Inv:AddButton("Show / Reopen Hank Cycle Monitor", function()
+        createMonitor()
+        updateMonitor(currentStep, activeId and "Automation is running." or "Automation is idle.")
+    end)
+    Inv:AddButton("Delete Hank Cycle Monitor", function()
+        if monitorDragConnection then monitorDragConnection:Disconnect(); monitorDragConnection = nil end
+        if monitorGui then monitorGui:Destroy(); monitorGui = nil end
+        monitorStatus, monitorTimer, monitorFill, monitorCycle = nil, nil, nil, nil
+        table.clear(monitorStepLabels)
+    end)
+    createMonitor()
+
+    Inv:AddTextBox("Hank target (0 = fill equipped slots)", function(value)
+        local n = tonumber(value)
+        hankTargetOverride = (n and n > 0) and math.clamp(math.floor(n), 2, 10) or 0
+    end, {["clear"] = false})
+    Inv:AddTextBox("Max Battle Legends opens (default 50)", function(value)
+        local n = tonumber(value)
+        if n and n >= 1 then
+            maxCrystalOpens = math.clamp(math.floor(n), 1, 500)
+        end
+    end, {["clear"] = false})
+    Inv:AddLabel("Repeats after each successful cycle: gets enough Hanks, temporarily auto-sells the other five Battle Legends drops, equips Hanks, punches at Muscle King for your selected duration, visits the Rift Collector, fuses eligible glitched Hanks with 3 Cores, restores your original loadout, then starts again after 10 seconds.")
+    Inv:AddLabel("Battle Legends Crystal costs 1,500,000 Tokens per opening. Hank is a 9% drop; the default opening limit is 50 (up to 75,000,000 Tokens).")
+    Inv:AddLabel("Fusion only absorbs eligible glitched Hanks (up to 8). Locked, exclusive, temporary, equipped, and non-Hank pets are protected. Original equipped pets are protected from being used as fodder, and the previous loadout and auto-sell settings are restored after every cycle. Each repeat needs another 3 Fusion Cores and enough Gems. The routine stops on a failed/blocked cycle; turn the switch off to stop between cycles.")
+    Inv:AddLabel("Crystal auto-sell is name-based in the game, not origin-based; it is enabled only during the Battle Legends hatch phase.")
+    autoSwitch = Inv:AddSwitch("Auto Full Hank Glitch → Fusion", runCycle)
 end)()
 
 Inv:AddHeader("Auto Trade")
@@ -7974,4 +8851,4 @@ end)()
 end)()
 
 startup()
-print("Pulse loaded - auto claim at top of New Update")
+print("Pulse loaded - New Update tab")
